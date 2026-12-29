@@ -1,6 +1,6 @@
 # Figure 3H: ssGSEA
 
-This folder scores the included scATAC-seq and H3K27ac/H3K27me3 nanoCUT&Tag RPKM matrices. The matrices are already normalized; the code does not generate RPKM or the original Prism plots.
+This folder scores the included scATAC-seq and H3K27ac/H3K27me3 nanoCUT&Tag RPKM matrices. The matrices are already normalized; the code does not generate RPKM or the original Prism plots. Source tracks: [Kabbe et al. UCSC Cell Browser](https://cells.ucsc.edu/?ds=cns-nanocuttag-atac).
 
 ## Run
 
@@ -18,10 +18,10 @@ The script adapts the Goncalo_Human cells in ssGSEA.ipynb. It averages duplicate
 
 The reference folder contains historical result tables and a Prism plot. In ATAC Stress, the historical row order mixes OPC and MOL labels. For H3K27me3 Myelination, CSC and BA4 are swapped between groups; the H3K27me3 plot p-values also differ from the paired values in its result CSV.
 
-Figure3H_audit_reference.py reports the historical row-order pairs and paired tests; it does not define biological pairing. Run it with python Figure3H_audit_reference.py and SciPy 1.10.1.
+Figure3H_audit_reference.py reports the historical row-order pairs and paired tests. Run it with python Figure3H_audit_reference.py and SciPy 1.10.1.
 
 ## Tables and plots
 
 Figure_3H.xlsx groups scores by track label. plots/ contains separate Prism exports using paired and ordinary unpaired (equal-variance) two-sided t tests. P-values are nominal; black bars mark medians.
 
-OPC and MOL are population tracks; BA4 and CSC are regions. Contributor overlap is unknown, so the comparisons do not establish donor-level pairing or independence.
+OPC and MOL are population tracks; BA4 and CSC are regions. 

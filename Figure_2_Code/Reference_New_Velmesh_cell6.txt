@@ -1,0 +1,1899 @@
+#!/usr/bin/env python3
+r"""
+Velmeshev snATAC gene-activity analysis: pediatric versus adult OL and OPC.
+
+This script replaces the earlier cluster/volcano workflow. It does not compare
+clusters and does not calculate signature scores.
+
+Biological design
+-----------------
+Pediatric donors: 758d (~2 y), 4 y, 6.5 y, 8 y, 10 y  (n=5)
+Adult donors:     25 y, 40 y                         (n=2)
+
+Objects created
+---------------
+1. Mature oligodendrocytes only
+2. OPCs only
+3. Combined OL + OPC, for harmonized lineage visualization
+
+Every object keeps:
+* all selected cells;
+* the full 17,055-gene natural-log1p(CP10k) matrix in X;
+* all 50 PCs and the UMAP coordinates from the corresponding original all-age
+  reference object;
+* a secondary, group-blind selected-cell UMAP calculated only from the stored
+  reference PCs. Age labels are never used to construct either UMAP.
+
+Statistical design
+------------------
+* Pediatric-versus-adult tests are performed separately in OL and OPC.
+* Biological replicate = Individual (one selected donor/sample per exact age).
+* The tested value is each donor's mean log1p(CP10k) gene activity.
+* Primary test = two-sided Welch t-test, followed by BH FDR across all genes.
+* An exhaustive two-sided donor-label permutation P value is also reported
+  (all C(7,2)=21 possible allocations of two adult labels).
+* Two violin versions are produced: all-cell distributions with cell points,
+  and biological-replicate/donor distributions. All printed P/FDR values are
+  donor-level, never cell-level.
+
+Main output directory
+---------------------
+...\Revisions_NC\Velmeshev\Age_Compare_v2
+
+Required packages (Python 3.8 compatible)
+-----------------------------------------
+    pip install scanpy==1.9.8 anndata==0.9.2 pandas numpy scipy \
+        matplotlib openpyxl umap-learn scikit-learn
+"""
+
+from __future__ import annotations
+
+import copy
+import itertools
+import platform
+import sys
+from pathlib import Path
+from typing import Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+
+import anndata as ad
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+import scanpy as sc
+from matplotlib.backends.backend_pdf import PdfPages
+from scipy import sparse, stats
+
+
+# =============================================================================
+# PATHS
+# =============================================================================
+SRC_DIR = Path(
+    r"D:\Postdoc\Oligodendrocyte model\Human oligodendrocytes\Fund"
+    r"\Human_age_Dev_ATAC\Velmeshev_2023_Science"
+)
+
+SRC_FULL = SRC_DIR / "Velmeshev_geneActivity_OPC_Oligos_logCP10k.h5ad"
+REF_OL = SRC_DIR / "Velmeshev_geneActivity_Oligos_logCP10k_PCA_UMAP.h5ad"
+REF_OPC = SRC_DIR / "Velmeshev_geneActivity_OPC_logCP10k_PCA_UMAP.h5ad"
+REF_BOTH = SRC_DIR / "Velmeshev_geneActivity_OPC_Oligos_logCP10k_PCA_UMAP.h5ad"
+
+ROOT_DIR = Path(
+    r"D:\Postdoc\Oligodendrocyte model\Human oligodendrocytes\Fund\Paper"
+    r"\Rsearch_Human_Epigenetics_main\Manuscript\March_23\Revisions_NC"
+    r"\Velmeshev"
+)
+OUT_DIR = ROOT_DIR / "Age_Compare_v2"
+OBJ_DIR = OUT_DIR / "obj"
+FIG_DIR = OUT_DIR / "fig"
+TAB_DIR = OUT_DIR / "tab"
+
+
+# =============================================================================
+# LOCKED AGE DESIGN AND EXPECTED COUNTS
+# =============================================================================
+PED_AGES = ["758d", "4yr", "6.5yr", "8 yr", "10yr"]
+ADULT_AGES = ["25yr", "40yr"]
+AGE_ORDER = PED_AGES + ADULT_AGES
+
+AGE_DISPLAY = {
+    "758d": "2 y (758d)",
+    "4yr": "4 y",
+    "6.5yr": "6.5 y",
+    "8 yr": "8 y",
+    "10yr": "10 y",
+    "25yr": "25 y",
+    "40yr": "40 y",
+}
+AGE_DISPLAY_ORDER = [AGE_DISPLAY[age] for age in AGE_ORDER]
+
+AGE_YEARS = {
+    "758d": 758.0 / 365.25,
+    "4yr": 4.0,
+    "6.5yr": 6.5,
+    "8 yr": 8.0,
+    "10yr": 10.0,
+    "25yr": 25.0,
+    "40yr": 40.0,
+}
+
+EXPECTED_SAMPLE = {
+    "758d": "RL1784",
+    "4yr": "RL2210",
+    "6.5yr": "RL2364",
+    "8 yr": "RL1994",
+    "10yr": "RL2368",
+    "25yr": "RL2369",
+    "40yr": "RL2373",
+}
+
+EXPECTED_COUNTS = {
+    "OL": {
+        "758d": 87,
+        "4yr": 150,
+        "6.5yr": 384,
+        "8 yr": 137,
+        "10yr": 1408,
+        "25yr": 1066,
+        "40yr": 386,
+    },
+    "OPC": {
+        "758d": 473,
+        "4yr": 671,
+        "6.5yr": 240,
+        "8 yr": 204,
+        "10yr": 573,
+        "25yr": 530,
+        "40yr": 83,
+    },
+}
+
+CELL_TYPE_TO_LINEAGE = {"Oligos": "OL", "OPC": "OPC"}
+
+AGE_COLORS = {
+    "2 y (758d)": "#4E79A7",
+    "4 y": "#59A14F",
+    "6.5 y": "#76B7B2",
+    "8 y": "#F28E2B",
+    "10 y": "#EDC948",
+    "25 y": "#B07AA1",
+    "40 y": "#E15759",
+}
+AGE_GROUP_COLORS = {"Pediatric": "#2E86AB", "Adult": "#D1495B"}
+LINEAGE_COLORS = {"OL": "#6A51A3", "OPC": "#E67E22"}
+
+
+# =============================================================================
+# MARKERS AND ANALYSIS PARAMETERS
+# =============================================================================
+MATURE_MARKERS = [
+    "PLP1", "MBP", "MOBP", "MOG", "MAG", "CNP", "ASPA", "MYRF",
+    "OPALIN", "ERMN", "MAL", "UGT8",
+]
+OPC_MARKERS = [
+    "PDGFRA", "CSPG4", "PTPRZ1", "VCAN", "SOX5", "SOX6", "GPR17",
+    "BCAN", "LHFPL3", "TNR",
+]
+ALL_MARKERS = MATURE_MARKERS + [gene for gene in OPC_MARKERS if gene not in MATURE_MARKERS]
+
+RANDOM_SEED = 42
+N_PCS_FOR_SELECTED_UMAP = 30
+N_NEIGHBORS_SELECTED_UMAP = 50
+SELECTED_UMAP_MIN_DIST = 0.55
+MAX_CELLS_PER_DONOR_FOR_VIOLIN = 300
+MAX_CELL_POINTS_PER_GROUP = 1200
+CP10K_PSEUDOCOUNT = 0.01
+ALPHA = 0.05
+
+OBJECTS: Mapping[str, Mapping[str, object]] = {
+    "OL": {
+        "cell_types": ["Oligos"],
+        "reference": REF_OL,
+        "file": "OL_Age.h5ad",
+        "display": "Mature oligodendrocytes",
+    },
+    "OPC": {
+        "cell_types": ["OPC"],
+        "reference": REF_OPC,
+        "file": "OPC_Age.h5ad",
+        "display": "OPCs",
+    },
+    "OL_OPC": {
+        "cell_types": ["Oligos", "OPC"],
+        "reference": REF_BOTH,
+        "file": "OL_OPC_Age.h5ad",
+        "display": "OL + OPC",
+    },
+}
+
+
+# =============================================================================
+# GENERAL HELPERS
+# =============================================================================
+def require_files(paths: Iterable[Path]) -> None:
+    missing = [str(path) for path in paths if not path.exists()]
+    if missing:
+        raise FileNotFoundError("Required H5AD file(s) not found:\n" + "\n".join(missing))
+
+
+def to_csr(matrix) -> sparse.csr_matrix:
+    if sparse.issparse(matrix):
+        return matrix.tocsr()
+    return sparse.csr_matrix(np.asarray(matrix))
+
+
+def matrix_vector(adata: ad.AnnData, gene: str) -> np.ndarray:
+    values = adata[:, gene].X
+    if sparse.issparse(values):
+        return np.asarray(values.toarray()).ravel()
+    return np.asarray(values).ravel()
+
+
+def bh_fdr(pvalues: np.ndarray) -> np.ndarray:
+    pvalues = np.asarray(pvalues, dtype=float)
+    result = np.ones_like(pvalues, dtype=float)
+    finite = np.isfinite(pvalues)
+    p = np.clip(pvalues[finite], 0.0, 1.0)
+    if p.size == 0:
+        return result
+    order = np.argsort(p)
+    ranked = p[order]
+    adjusted = ranked * p.size / np.arange(1, p.size + 1)
+    adjusted = np.minimum.accumulate(adjusted[::-1])[::-1]
+    adjusted = np.clip(adjusted, 0.0, 1.0)
+    restored = np.empty_like(adjusted)
+    restored[order] = adjusted
+    result[finite] = restored
+    return result
+
+
+def point_size(n_cells: int) -> float:
+    if n_cells <= 1000:
+        return 12.0
+    if n_cells <= 3500:
+        return 7.0
+    return 4.5
+
+
+def add_locked_metadata(adata: ad.AnnData) -> None:
+    age = adata.obs["Age"].astype(str)
+    adata.obs["Age_years"] = age.map(AGE_YEARS).astype(float)
+    adata.obs["Age_plot"] = pd.Categorical(
+        age.map(AGE_DISPLAY), categories=AGE_DISPLAY_ORDER, ordered=True
+    )
+    adata.obs["Age_group"] = pd.Categorical(
+        np.where(age.isin(PED_AGES), "Pediatric", "Adult"),
+        categories=["Pediatric", "Adult"],
+        ordered=True,
+    )
+    adata.obs["Lineage"] = pd.Categorical(
+        adata.obs["Cell_Type"].astype(str).map(CELL_TYPE_TO_LINEAGE),
+        categories=["OL", "OPC"],
+        ordered=True,
+    )
+    adata.obs["Lineage_age"] = pd.Categorical(
+        adata.obs["Lineage"].astype(str) + " " + adata.obs["Age_group"].astype(str),
+        categories=["OL Pediatric", "OL Adult", "OPC Pediatric", "OPC Adult"],
+        ordered=True,
+    )
+
+
+def validate_selected(adata: ad.AnnData) -> None:
+    required = {
+        "Age", "Age_group", "Age_plot", "Sample", "Individual", "Cell_Type",
+        "Lineage", "Dataset", "Region_Broad",
+    }
+    missing = sorted(required.difference(adata.obs.columns))
+    if missing:
+        raise KeyError(f"Missing required obs columns: {missing}")
+    if not adata.obs_names.is_unique or not adata.var_names.is_unique:
+        raise ValueError("Cell IDs and gene names must be unique.")
+    if set(adata.obs["Age"].astype(str)) != set(AGE_ORDER):
+        raise ValueError("The selected object does not contain exactly the seven locked ages.")
+    if set(adata.obs["Dataset"].astype(str)) != {"herring"}:
+        raise ValueError("Selected cells must all come from Dataset='herring'.")
+    if set(adata.obs["Region_Broad"].astype(str)) != {"FC"}:
+        raise ValueError("Selected cells must all have Region_Broad='FC'.")
+
+    for age in AGE_ORDER:
+        mask = adata.obs["Age"].astype(str).eq(age)
+        samples = sorted(set(adata.obs.loc[mask, "Sample"].astype(str)))
+        if samples != [EXPECTED_SAMPLE[age]]:
+            raise ValueError(
+                f"Age {age}: expected sample {EXPECTED_SAMPLE[age]}, observed {samples}"
+            )
+        individuals = sorted(set(adata.obs.loc[mask, "Individual"].astype(str)))
+        if len(individuals) != 1:
+            raise ValueError(f"Age {age}: expected one Individual, observed {individuals}")
+
+    if sparse.issparse(adata.X):
+        minimum = min(0.0, float(adata.X.data.min())) if adata.X.nnz else 0.0
+    else:
+        minimum = float(np.nanmin(np.asarray(adata.X)))
+    if minimum < -1e-10:
+        raise ValueError(
+            f"X contains negative values (min={minimum:.4g}); expected full log1p(CP10k)."
+        )
+
+
+def validate_lineage_counts(adata: ad.AnnData, lineage: str) -> None:
+    if lineage not in ("OL", "OPC"):
+        return
+    observed_lineages = set(adata.obs["Lineage"].astype(str))
+    if observed_lineages != {lineage}:
+        raise ValueError(f"{lineage}: observed lineages are {sorted(observed_lineages)}")
+    for age in AGE_ORDER:
+        observed = int(adata.obs["Age"].astype(str).eq(age).sum())
+        expected = int(EXPECTED_COUNTS[lineage][age])
+        if observed != expected:
+            raise ValueError(
+                f"{lineage}, age {age}: expected {expected:,} cells, observed {observed:,}."
+            )
+
+
+# =============================================================================
+# LOAD FULL-GENE MATRIX AND TRANSFER ORIGINAL PCA/UMAP
+# =============================================================================
+def load_selected_cells() -> ad.AnnData:
+    source = ad.read_h5ad(SRC_FULL, backed="r")
+    try:
+        age = source.obs["Age"].astype(str)
+        cell_type = source.obs["Cell_Type"].astype(str)
+        mask = age.isin(AGE_ORDER) & cell_type.isin(["Oligos", "OPC"])
+        positions = np.flatnonzero(mask.to_numpy())
+        selected = source[positions, :].to_memory()
+    finally:
+        source.file.close()
+    selected.obs = selected.obs.copy()
+    selected.var = selected.var.copy()
+    selected.obs_names.name = "Cell_ID"
+    add_locked_metadata(selected)
+    validate_selected(selected)
+    validate_lineage_counts(selected[selected.obs["Lineage"].astype(str).eq("OL")], "OL")
+    validate_lineage_counts(selected[selected.obs["Lineage"].astype(str).eq("OPC")], "OPC")
+    return selected
+
+
+def transfer_reference_coordinates(adata: ad.AnnData, reference_path: Path) -> None:
+    reference = ad.read_h5ad(reference_path, backed="r")
+    try:
+        for key in ("X_pca", "X_umap"):
+            if key not in reference.obsm:
+                raise KeyError(f"{key} is missing from {reference_path.name}")
+        indexer = reference.obs_names.get_indexer(adata.obs_names)
+        if np.any(indexer < 0):
+            examples = adata.obs_names[indexer < 0][:5].tolist()
+            raise KeyError(
+                f"Cells are missing from {reference_path.name}; examples: {examples}"
+            )
+        adata.obsm["X_pca_ref"] = np.asarray(reference.obsm["X_pca"])[indexer, :].copy()
+        adata.obsm["X_umap_ref"] = np.asarray(reference.obsm["X_umap"])[indexer, :].copy()
+        adata.uns["reference_embedding"] = {
+            "file": reference_path.name,
+            "n_reference_cells": int(reference.n_obs),
+            "n_reference_hvgs": int(reference.n_vars),
+            "n_stored_pcs": int(reference.obsm["X_pca"].shape[1]),
+            "reference_hvg_genes": reference.var_names.astype(str).tolist(),
+            "note": "Coordinates learned from the original all-age reference object.",
+        }
+        if "pca" in reference.uns:
+            pca_uns = copy.deepcopy(reference.uns["pca"])
+            for key in ("variance", "variance_ratio"):
+                if key in pca_uns:
+                    adata.uns[f"reference_pca_{key}"] = np.asarray(pca_uns[key]).copy()
+    finally:
+        reference.file.close()
+
+
+def add_selected_cell_umap(adata: ad.AnnData) -> None:
+    available_pcs = int(adata.obsm["X_pca_ref"].shape[1])
+    n_pcs = min(N_PCS_FOR_SELECTED_UMAP, available_pcs)
+    n_neighbors = min(N_NEIGHBORS_SELECTED_UMAP, adata.n_obs - 1)
+    sc.pp.neighbors(
+        adata,
+        use_rep="X_pca_ref",
+        n_pcs=n_pcs,
+        n_neighbors=n_neighbors,
+        random_state=RANDOM_SEED,
+        key_added="neighbors_sel",
+    )
+    sc.tl.umap(
+        adata,
+        neighbors_key="neighbors_sel",
+        min_dist=SELECTED_UMAP_MIN_DIST,
+        spread=1.0,
+        random_state=RANDOM_SEED,
+    )
+    adata.obsm["X_umap_sel"] = np.asarray(adata.obsm.pop("X_umap"), dtype=np.float32)
+    if "umap" in adata.uns:
+        adata.uns["umap_sel"] = adata.uns.pop("umap")
+
+    # The graph is not needed downstream and can make the combined H5AD much larger.
+    neighbor_info = adata.uns.pop("neighbors_sel")
+    for key in (
+        neighbor_info.get("connectivities_key", "neighbors_sel_connectivities"),
+        neighbor_info.get("distances_key", "neighbors_sel_distances"),
+    ):
+        if key in adata.obsp:
+            del adata.obsp[key]
+    adata.uns["selected_umap"] = {
+        "input": "X_pca_ref",
+        "n_pcs_used": int(n_pcs),
+        "all_reference_pcs_retained": int(available_pcs),
+        "n_neighbors": int(n_neighbors),
+        "min_dist": float(SELECTED_UMAP_MIN_DIST),
+        "random_seed": int(RANDOM_SEED),
+        "age_or_group_used_in_embedding": False,
+        "role": "secondary visualization; X_umap_ref is primary",
+    }
+
+
+def prepare_object(
+    selected: ad.AnnData,
+    object_key: str,
+) -> ad.AnnData:
+    config = OBJECTS[object_key]
+    allowed = set(config["cell_types"])
+    mask = selected.obs["Cell_Type"].astype(str).isin(allowed).to_numpy()
+    adata = selected[mask, :].copy()
+    validate_selected(adata)
+    if object_key in ("OL", "OPC"):
+        validate_lineage_counts(adata, object_key)
+    transfer_reference_coordinates(adata, Path(config["reference"]))
+    add_selected_cell_umap(adata)
+    add_cell_qc_metrics(adata)
+    adata.uns["analysis_design"] = {
+        "pediatric_ages": list(PED_AGES),
+        "adult_ages": list(ADULT_AGES),
+        "excluded_near_two_age": "627d",
+        "source_X": "natural-log1p(CP10k) full-gene activity",
+        "n_genes": int(adata.n_vars),
+        "biological_replicate": "Individual",
+        "cluster_comparisons_performed": False,
+        "signature_scores_calculated": False,
+    }
+    return adata
+
+
+def add_cell_qc_metrics(adata: ad.AnnData) -> None:
+    """Add matrix-derived QC proxies without changing X."""
+    matrix_log = to_csr(adata.X)
+    matrix_cp = matrix_log.copy()
+    matrix_cp.data = np.expm1(matrix_cp.data)
+    adata.obs["GA_n_genes"] = np.asarray(matrix_log.getnnz(axis=1)).ravel().astype(int)
+    adata.obs["GA_total_log"] = np.asarray(matrix_log.sum(axis=1)).ravel()
+    adata.obs["GA_total_CP10k"] = np.asarray(matrix_cp.sum(axis=1)).ravel()
+    adata.obs["GA_mean_active_log"] = np.divide(
+        adata.obs["GA_total_log"].to_numpy(dtype=float),
+        adata.obs["GA_n_genes"].to_numpy(dtype=float),
+        out=np.zeros(adata.n_obs, dtype=float),
+        where=adata.obs["GA_n_genes"].to_numpy(dtype=float) > 0,
+    )
+
+
+# =============================================================================
+# DONOR-LEVEL AGE STATISTICS
+# =============================================================================
+def donor_order_table(adata: ad.AnnData) -> pd.DataFrame:
+    columns = ["Individual", "Sample", "Age", "Age_plot", "Age_years", "Age_group"]
+    table = adata.obs[columns].copy()
+    for column in columns:
+        if column != "Age_years":
+            table[column] = table[column].astype(str)
+    table = table.drop_duplicates()
+    per_individual = table.groupby("Individual", observed=True).size()
+    if not per_individual.eq(1).all():
+        raise ValueError("Each Individual must map to one sample, age and age group.")
+    table = table.sort_values("Age_years").reset_index(drop=True)
+    if table.shape[0] != 7:
+        raise ValueError(f"Expected seven Individuals; observed {table.shape[0]}.")
+    return table
+
+
+def donor_gene_matrices(
+    adata: ad.AnnData,
+) -> Tuple[pd.DataFrame, np.ndarray, np.ndarray, np.ndarray]:
+    donors = donor_order_table(adata)
+    matrix_log = to_csr(adata.X)
+    matrix_cp = matrix_log.copy()
+    matrix_cp.data = np.expm1(matrix_cp.data)
+    individual_values = adata.obs["Individual"].astype(str).to_numpy()
+
+    mean_log = np.zeros((donors.shape[0], adata.n_vars), dtype=np.float64)
+    mean_cp = np.zeros_like(mean_log)
+    pct_active = np.zeros_like(mean_log)
+    for i, individual in enumerate(donors["Individual"].astype(str)):
+        mask = individual_values == individual
+        n_cells = int(mask.sum())
+        if n_cells == 0:
+            raise ValueError(f"Individual {individual} has no cells.")
+        mean_log[i, :] = np.asarray(matrix_log[mask, :].mean(axis=0)).ravel()
+        mean_cp[i, :] = np.asarray(matrix_cp[mask, :].mean(axis=0)).ravel()
+        pct_active[i, :] = 100.0 * np.asarray(matrix_log[mask, :].getnnz(axis=0)).ravel() / n_cells
+    return donors, mean_log, mean_cp, pct_active
+
+
+def exact_permutation_pvalues(
+    donor_means: np.ndarray,
+    adult_mask: np.ndarray,
+) -> np.ndarray:
+    n_donors = donor_means.shape[0]
+    n_adult = int(adult_mask.sum())
+    observed = donor_means[adult_mask, :].mean(axis=0) - donor_means[~adult_mask, :].mean(axis=0)
+    observed_abs = np.abs(observed)
+    extreme = np.zeros(donor_means.shape[1], dtype=np.int32)
+    total = 0
+    for adult_indices in itertools.combinations(range(n_donors), n_adult):
+        perm_adult = np.zeros(n_donors, dtype=bool)
+        perm_adult[list(adult_indices)] = True
+        difference = donor_means[perm_adult, :].mean(axis=0) - donor_means[~perm_adult, :].mean(axis=0)
+        extreme += np.abs(difference) >= (observed_abs - 1e-12)
+        total += 1
+    if total != 21:
+        raise ValueError(f"Expected 21 exhaustive allocations; observed {total}.")
+    return extreme.astype(float) / float(total)
+
+
+def age_statistics(
+    adata: ad.AnnData,
+    lineage: str,
+) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    donors, mean_log, mean_cp, pct_active = donor_gene_matrices(adata)
+    adult_mask = donors["Age_group"].astype(str).eq("Adult").to_numpy()
+    ped_mask = ~adult_mask
+    if int(adult_mask.sum()) != 2 or int(ped_mask.sum()) != 5:
+        raise ValueError("The age comparison must contain 2 adult and 5 pediatric donors.")
+
+    adult_log = mean_log[adult_mask, :]
+    ped_log = mean_log[ped_mask, :]
+    adult_cp = mean_cp[adult_mask, :]
+    ped_cp = mean_cp[ped_mask, :]
+
+    with np.errstate(invalid="ignore", divide="ignore"):
+        welch = stats.ttest_ind(adult_log, ped_log, axis=0, equal_var=False, nan_policy="omit")
+    p_welch = np.asarray(welch.pvalue, dtype=float)
+    p_welch[~np.isfinite(p_welch)] = 1.0
+    p_perm = exact_permutation_pvalues(mean_log, adult_mask)
+
+    adult_mean_log = adult_log.mean(axis=0)
+    ped_mean_log = ped_log.mean(axis=0)
+    delta_log = adult_mean_log - ped_mean_log
+    adult_mean_cp = adult_cp.mean(axis=0)
+    ped_mean_cp = ped_cp.mean(axis=0)
+    log2fc_cp = np.log2(
+        (adult_mean_cp + CP10K_PSEUDOCOUNT)
+        / (ped_mean_cp + CP10K_PSEUDOCOUNT)
+    )
+
+    var_adult = adult_log.var(axis=0, ddof=1)
+    var_ped = ped_log.var(axis=0, ddof=1)
+    se = np.sqrt(var_adult / adult_log.shape[0] + var_ped / ped_log.shape[0])
+    numerator = (var_adult / adult_log.shape[0] + var_ped / ped_log.shape[0]) ** 2
+    denominator = (
+        (var_adult / adult_log.shape[0]) ** 2 / (adult_log.shape[0] - 1)
+        + (var_ped / ped_log.shape[0]) ** 2 / (ped_log.shape[0] - 1)
+    )
+    welch_df = np.divide(
+        numerator,
+        denominator,
+        out=np.full_like(numerator, np.nan),
+        where=denominator > 0,
+    )
+    critical = stats.t.ppf(0.975, welch_df)
+    ci_low = delta_log - critical * se
+    ci_high = delta_log + critical * se
+
+    pooled_variance = (
+        (adult_log.shape[0] - 1) * var_adult
+        + (ped_log.shape[0] - 1) * var_ped
+    ) / (adult_log.shape[0] + ped_log.shape[0] - 2)
+    pooled_sd = np.sqrt(pooled_variance)
+    cohen_d = np.divide(
+        delta_log,
+        pooled_sd,
+        out=np.full_like(delta_log, np.nan),
+        where=pooled_sd > 0,
+    )
+    df_total = adult_log.shape[0] + ped_log.shape[0] - 2
+    hedges_correction = 1.0 - 3.0 / (4.0 * df_total - 1.0)
+    hedges_g = cohen_d * hedges_correction
+
+    frame = pd.DataFrame(
+        {
+            "Lineage": lineage,
+            "Gene": adata.var_names.astype(str),
+            "n_pediatric_donors": int(ped_mask.sum()),
+            "n_adult_donors": int(adult_mask.sum()),
+            "Pediatric_mean_logCP10k": ped_mean_log,
+            "Adult_mean_logCP10k": adult_mean_log,
+            "Adult_minus_Pediatric_logCP10k": delta_log,
+            "Welch_CI95_low": ci_low,
+            "Welch_CI95_high": ci_high,
+            "Pediatric_mean_CP10k": ped_mean_cp,
+            "Adult_mean_CP10k": adult_mean_cp,
+            "Adult_vs_Pediatric_log2FC_CP10k": log2fc_cp,
+            "Pediatric_mean_percent_active": pct_active[ped_mask, :].mean(axis=0),
+            "Adult_mean_percent_active": pct_active[adult_mask, :].mean(axis=0),
+            "Hedges_g": hedges_g,
+            "Welch_P": p_welch,
+            "Welch_FDR": bh_fdr(p_welch),
+            "Exact_permutation_P": p_perm,
+            "Exact_permutation_FDR": bh_fdr(p_perm),
+        }
+    )
+    frame["Direction"] = np.select(
+        [frame["Adult_minus_Pediatric_logCP10k"] > 0,
+         frame["Adult_minus_Pediatric_logCP10k"] < 0],
+        ["Adult_higher", "Pediatric_higher"],
+        default="No_difference",
+    )
+    frame = frame.sort_values(
+        ["Welch_FDR", "Welch_P", "Adult_minus_Pediatric_logCP10k"],
+        ascending=[True, True, False],
+    ).reset_index(drop=True)
+
+    donor_rows: List[pd.DataFrame] = []
+    for i, row in donors.iterrows():
+        donor_rows.append(
+            pd.DataFrame(
+                {
+                    "Lineage": lineage,
+                    "Individual": str(row["Individual"]),
+                    "Sample": str(row["Sample"]),
+                    "Age": str(row["Age"]),
+                    "Age_plot": str(row["Age_plot"]),
+                    "Age_group": str(row["Age_group"]),
+                    "Gene": adata.var_names.astype(str),
+                    "Mean_logCP10k": mean_log[i, :],
+                    "Mean_CP10k": mean_cp[i, :],
+                    "Percent_active": pct_active[i, :],
+                }
+            )
+        )
+    donor_long = pd.concat(donor_rows, ignore_index=True)
+    marker_stats = frame.loc[frame["Gene"].isin(ALL_MARKERS)].copy()
+    return frame, donor_long, marker_stats
+
+
+def matrix_qc_summary(
+    adata: ad.AnnData,
+    lineage: str,
+) -> Tuple[pd.DataFrame, pd.DataFrame]:
+    """Summarize global activity and sparsity per donor and test age groups."""
+    metrics = ["GA_n_genes", "GA_total_log", "GA_total_CP10k", "GA_mean_active_log"]
+    donor = (
+        adata.obs.groupby(
+            ["Individual", "Sample", "Age_plot", "Age_group"], observed=True
+        )[metrics]
+        .agg(["mean", "median", "std"])
+    )
+    donor.columns = [f"{metric}_{stat}" for metric, stat in donor.columns]
+    donor = donor.reset_index()
+    donor.insert(0, "Lineage", lineage)
+
+    rows: List[Dict[str, object]] = []
+    for metric in metrics:
+        value_column = f"{metric}_median"
+        pediatric = donor.loc[
+            donor["Age_group"].astype(str).eq("Pediatric"), value_column
+        ].to_numpy(dtype=float)
+        adult = donor.loc[
+            donor["Age_group"].astype(str).eq("Adult"), value_column
+        ].to_numpy(dtype=float)
+        test = stats.ttest_ind(adult, pediatric, equal_var=False, nan_policy="omit")
+        rows.append(
+            {
+                "Lineage": lineage,
+                "Metric": metric,
+                "Pediatric_donor_mean": float(np.mean(pediatric)),
+                "Adult_donor_mean": float(np.mean(adult)),
+                "Adult_minus_Pediatric": float(np.mean(adult) - np.mean(pediatric)),
+                "Welch_P": float(test.pvalue) if np.isfinite(test.pvalue) else 1.0,
+            }
+        )
+    tests = pd.DataFrame(rows)
+    tests["Welch_FDR"] = bh_fdr(tests["Welch_P"].to_numpy(dtype=float))
+    return donor, tests
+
+
+def qc_adjusted_marker_statistics(
+    adata: ad.AnnData,
+    lineage: str,
+) -> Tuple[pd.DataFrame, pd.DataFrame]:
+    """
+    Sensitivity analysis for predefined markers.
+
+    Each marker is residualized for matrix-derived global activity and sparsity
+    without using age labels. Residuals are then averaged per Individual and
+    tested at the donor level. This is a sensitivity analysis, not a replacement
+    for the primary log1p(CP10k) comparison.
+    """
+    present = [gene for gene in ALL_MARKERS if gene in adata.var_names]
+    total_cp10k = adata.obs["GA_total_CP10k"].to_numpy(dtype=float)
+    detected_genes = adata.obs["GA_n_genes"].to_numpy(dtype=float)
+    individuals = adata.obs["Individual"].astype(str).to_numpy()
+    donor_meta = donor_order_table(adata)
+    adult_mask = donor_meta["Age_group"].astype(str).eq("Adult").to_numpy()
+    residual_cell_rows: List[pd.DataFrame] = []
+    stat_rows: List[Dict[str, object]] = []
+
+    for gene in present:
+        values = matrix_vector(adata, gene).astype(float)
+        # Exclude the tested gene from both QC covariates to avoid part-whole
+        # correlation between the response and its own global-activity proxy.
+        total_excluding_gene = np.maximum(total_cp10k - np.expm1(values), 0.0)
+        detected_excluding_gene = np.maximum(detected_genes - (values > 0), 0.0)
+        covariates = np.column_stack(
+            [
+                np.log1p(detected_excluding_gene),
+                np.log1p(total_excluding_gene),
+            ]
+        )
+        covariate_sd = covariates.std(axis=0, ddof=0)
+        covariates = (covariates - covariates.mean(axis=0)) / np.where(
+            covariate_sd > 0, covariate_sd, 1.0
+        )
+        design = np.column_stack([np.ones(adata.n_obs), covariates])
+        coefficients, _, _, _ = np.linalg.lstsq(design, values, rcond=None)
+        residuals = values - design @ coefficients
+        donor_residuals = np.array(
+            [
+                residuals[individuals == str(individual)].mean()
+                for individual in donor_meta["Individual"].astype(str)
+            ],
+            dtype=float,
+        )
+        pediatric = donor_residuals[~adult_mask]
+        adult = donor_residuals[adult_mask]
+        test = stats.ttest_ind(adult, pediatric, equal_var=False, nan_policy="omit")
+        permutation_p = float(
+            exact_permutation_pvalues(
+                donor_residuals.reshape(-1, 1), adult_mask
+            )[0]
+        )
+        stat_rows.append(
+            {
+                "Lineage": lineage,
+                "Gene": gene,
+                "Pediatric_mean_QC_residual": float(np.mean(pediatric)),
+                "Adult_mean_QC_residual": float(np.mean(adult)),
+                "Adult_minus_Pediatric_QC_residual": float(
+                    np.mean(adult) - np.mean(pediatric)
+                ),
+                "Welch_P_QCadj": float(test.pvalue) if np.isfinite(test.pvalue) else 1.0,
+                "Exact_permutation_P_QCadj": permutation_p,
+            }
+        )
+        residual_cell_rows.append(
+            pd.DataFrame(
+                {
+                    "Cell_ID": adata.obs_names.astype(str),
+                    "Individual": individuals,
+                    "Age_group": adata.obs["Age_group"].astype(str).to_numpy(),
+                    "Age_plot": adata.obs["Age_plot"].astype(str).to_numpy(),
+                    "Gene": gene,
+                    "QC_residual": residuals,
+                }
+            )
+        )
+
+    adjusted = pd.DataFrame(stat_rows)
+    adjusted["Welch_FDR_QCadj_marker_panel"] = bh_fdr(
+        adjusted["Welch_P_QCadj"].to_numpy(dtype=float)
+    )
+    adjusted["Exact_permutation_FDR_QCadj_marker_panel"] = bh_fdr(
+        adjusted["Exact_permutation_P_QCadj"].to_numpy(dtype=float)
+    )
+    adjusted["Significance_QCadj"] = adjusted[
+        "Welch_FDR_QCadj_marker_panel"
+    ].map(significance_symbol)
+    residual_cells = pd.concat(residual_cell_rows, ignore_index=True)
+    return adjusted, residual_cells
+
+
+def significance_symbol(fdr: float) -> str:
+    if not np.isfinite(fdr):
+        return ""
+    if fdr < 0.001:
+        return "***"
+    if fdr < 0.01:
+        return "**"
+    if fdr < 0.05:
+        return "*"
+    return ""
+
+
+# =============================================================================
+# UMAP AND MARKER VISUALIZATION
+# =============================================================================
+def categorical_umap(
+    ax,
+    coordinates: np.ndarray,
+    values: pd.Series,
+    order: Sequence[str],
+    colors: Mapping[str, str],
+    title: str,
+    label_centroids: bool = False,
+    legend: bool = True,
+) -> None:
+    text = values.astype(str)
+    for label in order:
+        mask = text.eq(str(label)).to_numpy()
+        if not np.any(mask):
+            continue
+        ax.scatter(
+            coordinates[mask, 0],
+            coordinates[mask, 1],
+            s=point_size(len(values)),
+            c=colors[str(label)],
+            label=str(label),
+            alpha=0.84,
+            linewidths=0,
+            rasterized=True,
+        )
+        if label_centroids:
+            ax.text(
+                float(np.median(coordinates[mask, 0])),
+                float(np.median(coordinates[mask, 1])),
+                str(label),
+                ha="center",
+                va="center",
+                fontsize=8,
+                weight="bold",
+                bbox={
+                    "boxstyle": "round,pad=0.18",
+                    "facecolor": "white",
+                    "edgecolor": colors[str(label)],
+                    "alpha": 0.85,
+                },
+            )
+    ax.set_title(title, fontsize=11, weight="bold")
+    ax.set_xlabel("UMAP1")
+    ax.set_ylabel("UMAP2")
+    ax.set_xticks([])
+    ax.set_yticks([])
+    for spine in ax.spines.values():
+        spine.set_visible(False)
+    if legend:
+        ax.legend(
+            loc="center left", bbox_to_anchor=(1.01, 0.5), frameon=False,
+            fontsize=8, markerscale=1.8,
+        )
+
+
+def plot_umap_report(adata: ad.AnnData, object_key: str) -> None:
+    display = str(OBJECTS[object_key]["display"])
+    original = np.asarray(adata.obsm["X_umap_ref"])
+    selected = np.asarray(adata.obsm["X_umap_sel"])
+    output = FIG_DIR / f"{object_key}_UMAP.pdf"
+
+    with PdfPages(output) as pdf:
+        if object_key == "OL_OPC":
+            fig, axes = plt.subplots(2, 3, figsize=(16.5, 10.5), constrained_layout=True)
+            categorical_umap(
+                axes[0, 0], original, adata.obs["Lineage"], ["OL", "OPC"],
+                LINEAGE_COLORS, "Original all-age UMAP: lineage", label_centroids=True,
+            )
+            categorical_umap(
+                axes[0, 1], original, adata.obs["Age_group"], ["Pediatric", "Adult"],
+                AGE_GROUP_COLORS, "Original all-age UMAP: age group",
+            )
+            categorical_umap(
+                axes[0, 2], original, adata.obs["Age_plot"], AGE_DISPLAY_ORDER,
+                AGE_COLORS, "Original all-age UMAP: exact age",
+            )
+            lineage_age_colors = {
+                "OL Pediatric": "#6A51A3", "OL Adult": "#B39DDB",
+                "OPC Pediatric": "#E67E22", "OPC Adult": "#F6B26B",
+            }
+            categorical_umap(
+                axes[1, 0], selected, adata.obs["Lineage_age"],
+                ["OL Pediatric", "OL Adult", "OPC Pediatric", "OPC Adult"],
+                lineage_age_colors, "PC-anchored selected-cell UMAP: lineage + age",
+                label_centroids=True,
+            )
+            categorical_umap(
+                axes[1, 1], selected, adata.obs["Lineage"], ["OL", "OPC"],
+                LINEAGE_COLORS, "PC-anchored selected-cell UMAP: lineage",
+                label_centroids=True,
+            )
+            categorical_umap(
+                axes[1, 2], selected, adata.obs["Age_group"], ["Pediatric", "Adult"],
+                AGE_GROUP_COLORS, "PC-anchored selected-cell UMAP: age group",
+            )
+        else:
+            fig, axes = plt.subplots(2, 2, figsize=(13.5, 10.5), constrained_layout=True)
+            categorical_umap(
+                axes[0, 0], original, adata.obs["Age_group"], ["Pediatric", "Adult"],
+                AGE_GROUP_COLORS, "Original all-age UMAP: age group",
+            )
+            categorical_umap(
+                axes[0, 1], original, adata.obs["Age_plot"], AGE_DISPLAY_ORDER,
+                AGE_COLORS, "Original all-age UMAP: exact age",
+            )
+            categorical_umap(
+                axes[1, 0], selected, adata.obs["Age_group"], ["Pediatric", "Adult"],
+                AGE_GROUP_COLORS, "PC-anchored selected-cell UMAP: age group",
+            )
+            categorical_umap(
+                axes[1, 1], selected, adata.obs["Age_plot"], AGE_DISPLAY_ORDER,
+                AGE_COLORS, "PC-anchored selected-cell UMAP: exact age",
+            )
+        fig.suptitle(
+            f"Velmeshev {display}: original reference and secondary PC-anchored UMAP",
+            fontsize=16,
+            weight="bold",
+        )
+        pdf.savefig(fig, bbox_inches="tight")
+        plt.close(fig)
+
+        # Identical coordinates and grey background make group coverage easy to compare.
+        fig2, axes2 = plt.subplots(1, 2, figsize=(12.5, 5.5), constrained_layout=True)
+        group_text = adata.obs["Age_group"].astype(str)
+        for ax, group in zip(axes2, ["Pediatric", "Adult"]):
+            ax.scatter(
+                original[:, 0], original[:, 1], s=point_size(adata.n_obs),
+                c="#D9D9D9", alpha=0.45, linewidths=0, rasterized=True,
+            )
+            mask = group_text.eq(group).to_numpy()
+            ax.scatter(
+                original[mask, 0], original[mask, 1], s=point_size(adata.n_obs) * 1.25,
+                c=AGE_GROUP_COLORS[group], alpha=0.90, linewidths=0, rasterized=True,
+            )
+            ax.set_title(f"{group}: {int(mask.sum()):,} cells", weight="bold")
+            ax.set_xticks([])
+            ax.set_yticks([])
+            for spine in ax.spines.values():
+                spine.set_visible(False)
+        fig2.suptitle(
+            f"{display}: pediatric and adult cells on identical original coordinates",
+            fontsize=15,
+            weight="bold",
+        )
+        pdf.savefig(fig2, bbox_inches="tight")
+        plt.close(fig2)
+
+        fig3, axes3 = plt.subplots(2, 4, figsize=(15.5, 8.0), constrained_layout=True)
+        age_text = adata.obs["Age_plot"].astype(str)
+        for i, age in enumerate(AGE_DISPLAY_ORDER):
+            ax = axes3.ravel()[i]
+            ax.scatter(
+                original[:, 0], original[:, 1], s=point_size(adata.n_obs),
+                c="#E0E0E0", alpha=0.40, linewidths=0, rasterized=True,
+            )
+            mask = age_text.eq(age).to_numpy()
+            ax.scatter(
+                original[mask, 0], original[mask, 1], s=point_size(adata.n_obs) * 1.25,
+                c=AGE_COLORS[age], alpha=0.95, linewidths=0, rasterized=True,
+            )
+            ax.set_title(f"{age}: {int(mask.sum()):,} cells", weight="bold")
+            ax.set_xticks([])
+            ax.set_yticks([])
+            for spine in ax.spines.values():
+                spine.set_visible(False)
+        axes3.ravel()[-1].axis("off")
+        fig3.suptitle(f"{display}: exact ages on original UMAP", fontsize=15, weight="bold")
+        pdf.savefig(fig3, bbox_inches="tight")
+        plt.close(fig3)
+
+
+def continuous_umap(ax, coordinates: np.ndarray, values: np.ndarray, gene: str) -> None:
+    finite = values[np.isfinite(values)]
+    vmax = float(np.quantile(finite, 0.995)) if finite.size else 1.0
+    vmax = max(vmax, 1e-8)
+    order = np.argsort(values)
+    scatter = ax.scatter(
+        coordinates[order, 0], coordinates[order, 1], c=values[order],
+        s=point_size(len(values)), cmap="viridis", vmin=0, vmax=vmax,
+        linewidths=0, rasterized=True,
+    )
+    percent = 100.0 * float(np.mean(values > 0))
+    ax.set_title(f"{gene} ({percent:.1f}%>0)", fontsize=10, weight="bold")
+    ax.set_xticks([])
+    ax.set_yticks([])
+    for spine in ax.spines.values():
+        spine.set_visible(False)
+    plt.colorbar(scatter, ax=ax, fraction=0.046, pad=0.02)
+
+
+def marker_umap_page(
+    pdf: PdfPages,
+    adata: ad.AnnData,
+    genes: Sequence[str],
+    title: str,
+) -> None:
+    present = [gene for gene in genes if gene in adata.var_names]
+    n_columns = 3
+    n_rows = int(np.ceil(len(present) / n_columns))
+    fig, axes = plt.subplots(
+        n_rows, n_columns, figsize=(13.5, max(4.0, 3.7 * n_rows)),
+        constrained_layout=True,
+    )
+    axes = np.atleast_1d(axes).ravel()
+    coordinates = np.asarray(adata.obsm["X_umap_ref"])
+    for ax, gene in zip(axes, present):
+        continuous_umap(ax, coordinates, matrix_vector(adata, gene), gene)
+    for ax in axes[len(present):]:
+        ax.axis("off")
+    fig.suptitle(title, fontsize=15, weight="bold")
+    pdf.savefig(fig, bbox_inches="tight")
+    plt.close(fig)
+
+
+def plot_marker_umaps(adata: ad.AnnData, object_key: str) -> None:
+    display = str(OBJECTS[object_key]["display"])
+    with PdfPages(FIG_DIR / f"{object_key}_Markers.pdf") as pdf:
+        marker_umap_page(
+            pdf, adata, MATURE_MARKERS,
+            f"{display}: mature-OL gene activity on original UMAP",
+        )
+        marker_umap_page(
+            pdf, adata, OPC_MARKERS,
+            f"{display}: OPC gene activity on original UMAP",
+        )
+
+
+# =============================================================================
+# SAMPLE-BALANCED VIOLIN PLOTS
+# =============================================================================
+def balanced_cell_indices(
+    adata: ad.AnnData,
+    group_column: str,
+    group_order: Sequence[str],
+) -> Dict[str, np.ndarray]:
+    rng = np.random.RandomState(RANDOM_SEED)
+    individuals = adata.obs["Individual"].astype(str).to_numpy()
+    groups = adata.obs[group_column].astype(str).to_numpy()
+    counts: List[int] = []
+    donor_indices: Dict[Tuple[str, str], np.ndarray] = {}
+    for group in group_order:
+        for individual in pd.unique(individuals[groups == group]):
+            indices = np.flatnonzero((groups == group) & (individuals == individual))
+            if indices.size:
+                donor_indices[(group, individual)] = indices
+                counts.append(int(indices.size))
+    if not counts:
+        raise ValueError(f"No cells found for grouping column {group_column}.")
+    n_per_donor = min(MAX_CELLS_PER_DONOR_FOR_VIOLIN, min(counts))
+    selected: Dict[str, np.ndarray] = {}
+    for group in group_order:
+        pieces: List[np.ndarray] = []
+        for (stored_group, _), indices in donor_indices.items():
+            if stored_group != group:
+                continue
+            pieces.append(rng.choice(indices, size=n_per_donor, replace=False))
+        selected[group] = np.concatenate(pieces) if pieces else np.array([], dtype=int)
+    return selected
+
+
+def clean_violin_axis(ax) -> None:
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+    ax.grid(False)
+    ax.tick_params(axis="both", labelsize=8)
+
+
+def draw_violin(
+    ax,
+    datasets: Sequence[np.ndarray],
+    labels: Sequence[str],
+    colors: Sequence[str],
+) -> None:
+    positions = np.arange(1, len(datasets) + 1)
+    for position, data, color in zip(positions, datasets, colors):
+        data = np.asarray(data, dtype=float)
+        if data.size >= 2 and np.ptp(data) > 0:
+            violin = ax.violinplot(
+                [data], positions=[position], widths=0.78,
+                showmeans=False, showmedians=True, showextrema=False, points=160,
+            )
+            body = violin["bodies"][0]
+            body.set_facecolor(color)
+            body.set_edgecolor("#333333")
+            body.set_alpha(0.72)
+            body.set_linewidth(0.6)
+            if "cmedians" in violin:
+                violin["cmedians"].set_color("#111111")
+                violin["cmedians"].set_linewidth(1.1)
+        elif data.size:
+            ax.hlines(
+                float(np.median(data)), position - 0.30, position + 0.30,
+                color=color, linewidth=5, alpha=0.72,
+            )
+    ax.boxplot(
+        datasets, positions=positions, widths=0.18, showfliers=False,
+        patch_artist=True,
+        boxprops={"facecolor": "white", "edgecolor": "#333333", "linewidth": 0.7},
+        medianprops={"color": "#111111", "linewidth": 1.1},
+        whiskerprops={"color": "#555555", "linewidth": 0.7},
+        capprops={"color": "#555555", "linewidth": 0.7},
+    )
+    ax.set_xticks(positions)
+    ax.set_xticklabels(labels, rotation=20, ha="right")
+    clean_violin_axis(ax)
+
+
+def age_test_text(row: pd.Series) -> str:
+    return (
+        f"Adult/Ped FC={2 ** float(row['Adult_vs_Pediatric_log2FC_CP10k']):.2f}; "
+        f"Welch FDR={float(row['Welch_FDR']):.2g}\n"
+        f"exact permutation P={float(row['Exact_permutation_P']):.3f}"
+    )
+
+
+def add_donor_points(
+    ax,
+    frame: pd.DataFrame,
+    value_column: str,
+) -> None:
+    for x_position, group in enumerate(["Pediatric", "Adult"], start=1):
+        part = frame.loc[frame["Age_group"].astype(str).eq(group)].copy()
+        part["_age_order"] = pd.Categorical(
+            part["Age_plot"].astype(str), categories=AGE_DISPLAY_ORDER, ordered=True
+        )
+        part = part.sort_values("_age_order")
+        offsets = np.linspace(-0.11, 0.11, max(1, part.shape[0]))
+        for offset, (_, row) in zip(offsets, part.iterrows()):
+            ax.scatter(
+                x_position + offset,
+                float(row[value_column]),
+                s=38,
+                c=AGE_COLORS[str(row["Age_plot"])],
+                edgecolors="white",
+                linewidths=0.7,
+                zorder=6,
+            )
+
+
+def plot_age_cell_violins(
+    adata: ad.AnnData,
+    lineage: str,
+    age_stats: pd.DataFrame,
+    donor_long: pd.DataFrame,
+) -> None:
+    marker_lookup = age_stats.set_index("Gene")
+    group_values = adata.obs["Age_group"].astype(str).to_numpy()
+    group_indices = {
+        group: np.flatnonzero(group_values == group)
+        for group in ["Pediatric", "Adult"]
+    }
+    output = FIG_DIR / f"{lineage}_Violin_Cells.pdf"
+    present = [gene for gene in ALL_MARKERS if gene in adata.var_names]
+    rng = np.random.RandomState(RANDOM_SEED)
+
+    with PdfPages(output) as pdf:
+        for page_start in range(0, len(present), 9):
+            page_genes = present[page_start: page_start + 9]
+            fig, axes = plt.subplots(3, 3, figsize=(12.5, 10.5), constrained_layout=True)
+            axes = axes.ravel()
+            for ax, gene in zip(axes, page_genes):
+                values = matrix_vector(adata, gene)
+                datasets = [
+                    values[group_indices["Pediatric"]],
+                    values[group_indices["Adult"]],
+                ]
+                draw_violin(
+                    ax, datasets, ["Pediatric", "Adult"],
+                    [AGE_GROUP_COLORS["Pediatric"], AGE_GROUP_COLORS["Adult"]],
+                )
+                for x_position, data, color in zip(
+                    [1, 2], datasets,
+                    [AGE_GROUP_COLORS["Pediatric"], AGE_GROUP_COLORS["Adult"]],
+                ):
+                    if data.size > MAX_CELL_POINTS_PER_GROUP:
+                        data = rng.choice(data, MAX_CELL_POINTS_PER_GROUP, replace=False)
+                    jitter = rng.uniform(-0.24, 0.24, size=data.size)
+                    ax.scatter(
+                        x_position + jitter, data, s=5, c=color, alpha=0.18,
+                        linewidths=0, rasterized=True, zorder=3,
+                    )
+                donor_gene = donor_long.loc[donor_long["Gene"].eq(gene)].copy()
+                add_donor_points(ax, donor_gene, "Mean_logCP10k")
+                row = marker_lookup.loc[gene]
+                ax.set_title(gene, fontsize=11, weight="bold")
+                ax.text(
+                    0.5, 0.98, age_test_text(row),
+                    transform=ax.transAxes, ha="center", va="top", fontsize=7.5,
+                )
+                ax.set_ylabel("log1p(CP10k)", fontsize=8)
+            for ax in axes[len(page_genes):]:
+                ax.axis("off")
+            fig.suptitle(
+                f"{OBJECTS[lineage]['display']}: pediatric versus adult gene activity\n"
+                "Version 1: all-cell distributions with plotted cells (descriptive); large colored points are donor means",
+                fontsize=14, weight="bold",
+            )
+            pdf.savefig(fig, bbox_inches="tight")
+            plt.close(fig)
+
+
+def plot_age_donor_violins(
+    adata: ad.AnnData,
+    lineage: str,
+    age_stats: pd.DataFrame,
+    donor_long: pd.DataFrame,
+    adjusted_stats: pd.DataFrame,
+    residual_cells: pd.DataFrame,
+) -> None:
+    raw_lookup = age_stats.set_index("Gene")
+    adjusted_lookup = adjusted_stats.set_index("Gene")
+    present = [gene for gene in ALL_MARKERS if gene in adata.var_names]
+    residual_donor = (
+        residual_cells.groupby(
+            ["Individual", "Age_group", "Age_plot", "Gene"], observed=True
+        )["QC_residual"]
+        .mean()
+        .reset_index(name="Mean_QC_residual")
+    )
+    output = FIG_DIR / f"{lineage}_Violin_Donors.pdf"
+
+    with PdfPages(output) as pdf:
+        for adjusted in (False, True):
+            for page_start in range(0, len(present), 9):
+                page_genes = present[page_start: page_start + 9]
+                fig, axes = plt.subplots(3, 3, figsize=(12.5, 10.5), constrained_layout=True)
+                axes = axes.ravel()
+                for ax, gene in zip(axes, page_genes):
+                    if adjusted:
+                        gene_frame = residual_donor.loc[residual_donor["Gene"].eq(gene)].copy()
+                        value_column = "Mean_QC_residual"
+                    else:
+                        gene_frame = donor_long.loc[donor_long["Gene"].eq(gene)].copy()
+                        value_column = "Mean_logCP10k"
+                    datasets = [
+                        gene_frame.loc[
+                            gene_frame["Age_group"].astype(str).eq(group), value_column
+                        ].to_numpy(dtype=float)
+                        for group in ["Pediatric", "Adult"]
+                    ]
+                    draw_violin(
+                        ax, datasets, ["Pediatric", "Adult"],
+                        [AGE_GROUP_COLORS["Pediatric"], AGE_GROUP_COLORS["Adult"]],
+                    )
+                    add_donor_points(ax, gene_frame, value_column)
+                    ax.set_title(gene, fontsize=11, weight="bold")
+                    if adjusted:
+                        row = adjusted_lookup.loc[gene]
+                        text = (
+                            f"QC-adjusted Welch FDR={float(row['Welch_FDR_QCadj_marker_panel']):.2g}\n"
+                            f"Adult−Ped residual={float(row['Adult_minus_Pediatric_QC_residual']):.3g}"
+                        )
+                        ax.set_ylabel("QC-adjusted residual", fontsize=8)
+                    else:
+                        row = raw_lookup.loc[gene]
+                        text = age_test_text(row)
+                        ax.set_ylabel("Donor mean log1p(CP10k)", fontsize=8)
+                    ax.text(
+                        0.5, 0.98, text, transform=ax.transAxes,
+                        ha="center", va="top", fontsize=7.5,
+                    )
+                for ax in axes[len(page_genes):]:
+                    ax.axis("off")
+                version = "QC-adjusted donor residuals" if adjusted else "raw donor means"
+                fig.suptitle(
+                    f"{OBJECTS[lineage]['display']}: pediatric versus adult\n"
+                    f"Version 2: seven biological-replicate points ({version})",
+                    fontsize=14, weight="bold",
+                )
+                pdf.savefig(fig, bbox_inches="tight")
+                plt.close(fig)
+
+
+def plot_age_violins(
+    adata: ad.AnnData,
+    lineage: str,
+    age_stats: pd.DataFrame,
+    donor_long: pd.DataFrame,
+    adjusted_stats: pd.DataFrame,
+    residual_cells: pd.DataFrame,
+) -> None:
+    plot_age_cell_violins(adata, lineage, age_stats, donor_long)
+    plot_age_donor_violins(
+        adata, lineage, age_stats, donor_long, adjusted_stats, residual_cells
+    )
+
+
+def plot_combined_violins(adata: ad.AnnData) -> None:
+    group_order = ["OL Pediatric", "OL Adult", "OPC Pediatric", "OPC Adult"]
+    colors = ["#6A51A3", "#B39DDB", "#E67E22", "#F6B26B"]
+    balanced = balanced_cell_indices(adata, "Lineage_age", group_order)
+    donors, mean_log, _, _ = donor_gene_matrices_by_lineage_age(adata)
+    present = [gene for gene in ALL_MARKERS if gene in adata.var_names]
+    with PdfPages(FIG_DIR / "OL_OPC_Violin.pdf") as pdf:
+        for page_start in range(0, len(present), 9):
+            page_genes = present[page_start: page_start + 9]
+            fig, axes = plt.subplots(3, 3, figsize=(13.5, 10.5), constrained_layout=True)
+            axes = axes.ravel()
+            for ax, gene in zip(axes, page_genes):
+                values = matrix_vector(adata, gene)
+                datasets = [values[balanced[group]] for group in group_order]
+                draw_violin(ax, datasets, group_order, colors)
+                gene_index = adata.var_names.get_loc(gene)
+                for x_position, group in enumerate(group_order, start=1):
+                    mask = donors["Lineage_age"].astype(str).eq(group).to_numpy()
+                    points = mean_log[mask, gene_index]
+                    offsets = np.linspace(-0.10, 0.10, max(1, points.size))
+                    for offset, value in zip(offsets, points):
+                        ax.scatter(
+                            x_position + offset, value, s=30, c=colors[x_position - 1],
+                            edgecolors="white", linewidths=0.6, zorder=5,
+                        )
+                ax.set_title(gene, fontsize=11, weight="bold")
+                ax.set_ylabel("log1p(CP10k)", fontsize=8)
+            for ax in axes[len(page_genes):]:
+                ax.axis("off")
+            fig.suptitle(
+                "Combined OL + OPC: lineage and age marker distributions\n"
+                "Sample-balanced cell violins; points are donor-lineage means",
+                fontsize=14, weight="bold",
+            )
+            pdf.savefig(fig, bbox_inches="tight")
+            plt.close(fig)
+
+
+# =============================================================================
+# DONOR-BALANCED BUBBLE PLOTS
+# =============================================================================
+def donor_gene_matrices_by_lineage_age(
+    adata: ad.AnnData,
+) -> Tuple[pd.DataFrame, np.ndarray, np.ndarray, np.ndarray]:
+    matrix_log = to_csr(adata.X)
+    matrix_cp = matrix_log.copy()
+    matrix_cp.data = np.expm1(matrix_cp.data)
+    obs = adata.obs.copy()
+    obs["Individual"] = obs["Individual"].astype(str)
+    obs["Lineage_age"] = obs["Lineage_age"].astype(str)
+    rows = obs[["Individual", "Sample", "Age_plot", "Age_group", "Lineage", "Lineage_age"]].drop_duplicates()
+    order = {value: i for i, value in enumerate(["OL Pediatric", "OL Adult", "OPC Pediatric", "OPC Adult"])}
+    rows["_order"] = rows["Lineage_age"].map(order)
+    rows = rows.sort_values(["_order", "Age_plot"]).drop(columns="_order").reset_index(drop=True)
+
+    mean_log = np.zeros((rows.shape[0], adata.n_vars), dtype=float)
+    mean_cp = np.zeros_like(mean_log)
+    pct = np.zeros_like(mean_log)
+    individuals = obs["Individual"].to_numpy()
+    groups = obs["Lineage_age"].to_numpy()
+    for i, row in rows.iterrows():
+        mask = (individuals == str(row["Individual"])) & (groups == str(row["Lineage_age"]))
+        n = int(mask.sum())
+        mean_log[i, :] = np.asarray(matrix_log[mask, :].mean(axis=0)).ravel()
+        mean_cp[i, :] = np.asarray(matrix_cp[mask, :].mean(axis=0)).ravel()
+        pct[i, :] = 100.0 * np.asarray(matrix_log[mask, :].getnnz(axis=0)).ravel() / n
+    return rows, mean_log, mean_cp, pct
+
+
+def make_bubble_table_separate(
+    donor_long: pd.DataFrame,
+    lineage: str,
+    age_stats: pd.DataFrame,
+    adjusted_stats: pd.DataFrame,
+    residual_cells: pd.DataFrame,
+) -> pd.DataFrame:
+    table = donor_long.loc[donor_long["Gene"].isin(ALL_MARKERS)].copy()
+    grouped = (
+        table.groupby(["Gene", "Age_group"], observed=True)
+        .agg(
+            Mean_logCP10k=("Mean_logCP10k", "mean"),
+            Mean_CP10k=("Mean_CP10k", "mean"),
+            Mean_percent_active=("Percent_active", "mean"),
+            n_donors=("Individual", "nunique"),
+        )
+        .reset_index()
+    )
+    grouped.insert(0, "Lineage", lineage)
+    raw_stats = age_stats.loc[
+        age_stats["Gene"].isin(ALL_MARKERS),
+        [
+            "Gene", "Adult_minus_Pediatric_logCP10k",
+            "Adult_vs_Pediatric_log2FC_CP10k", "Welch_P", "Welch_FDR",
+            "Exact_permutation_P",
+        ],
+    ].copy()
+    raw_stats["Significance"] = raw_stats["Welch_FDR"].map(significance_symbol)
+    grouped = grouped.merge(raw_stats, on="Gene", how="left")
+    grouped["Value_type"] = "Raw_logCP10k"
+    grouped["Color_value"] = grouped["Mean_logCP10k"]
+
+    residual_donor = (
+        residual_cells.groupby(
+            ["Individual", "Age_group", "Gene"], observed=True
+        )["QC_residual"]
+        .mean()
+        .reset_index(name="Mean_QC_residual")
+    )
+    adjusted_grouped = (
+        residual_donor.groupby(["Gene", "Age_group"], observed=True)
+        .agg(
+            Color_value=("Mean_QC_residual", "mean"),
+            n_donors=("Individual", "nunique"),
+        )
+        .reset_index()
+    )
+    adjusted_grouped.insert(0, "Lineage", lineage)
+    adjusted_grouped = adjusted_grouped.merge(
+        grouped[["Gene", "Age_group", "Mean_percent_active"]],
+        on=["Gene", "Age_group"], how="left",
+    ).merge(adjusted_stats, on=["Lineage", "Gene"], how="left")
+    adjusted_grouped["Value_type"] = "QC_adjusted_residual"
+    adjusted_grouped["Significance"] = adjusted_grouped[
+        "Welch_FDR_QCadj_marker_panel"
+    ].map(significance_symbol)
+    return pd.concat([grouped, adjusted_grouped], ignore_index=True, sort=False)
+
+
+def make_bubble_table_combined(adata: ad.AnnData) -> pd.DataFrame:
+    rows, mean_log, mean_cp, pct = donor_gene_matrices_by_lineage_age(adata)
+    gene_indices = [adata.var_names.get_loc(gene) for gene in ALL_MARKERS if gene in adata.var_names]
+    genes = [str(adata.var_names[i]) for i in gene_indices]
+    records: List[Dict[str, object]] = []
+    for group in ["OL Pediatric", "OL Adult", "OPC Pediatric", "OPC Adult"]:
+        mask = rows["Lineage_age"].astype(str).eq(group).to_numpy()
+        for gene, index in zip(genes, gene_indices):
+            records.append(
+                {
+                    "Comparison": "Lineage_age",
+                    "Group": group,
+                    "Gene": gene,
+                    "Mean_logCP10k": float(mean_log[mask, index].mean()),
+                    "Mean_CP10k": float(mean_cp[mask, index].mean()),
+                    "Mean_percent_active": float(pct[mask, index].mean()),
+                    "n_donor_lineages": int(mask.sum()),
+                }
+            )
+    for lineage in ["OL", "OPC"]:
+        mask = rows["Lineage"].astype(str).eq(lineage).to_numpy()
+        for gene, index in zip(genes, gene_indices):
+            records.append(
+                {
+                    "Comparison": "Lineage",
+                    "Group": lineage,
+                    "Gene": gene,
+                    "Mean_logCP10k": float(mean_log[mask, index].mean()),
+                    "Mean_CP10k": float(mean_cp[mask, index].mean()),
+                    "Mean_percent_active": float(pct[mask, index].mean()),
+                    "n_donor_lineages": int(mask.sum()),
+                }
+            )
+    return pd.DataFrame(records)
+
+
+def bubble_figure(
+    table: pd.DataFrame,
+    groups: Sequence[str],
+    title: str,
+    color_column: str = "Mean_logCP10k",
+    colorbar_label: str = "Donor-mean log1p(CP10k)",
+    diverging: bool = False,
+    significance: Optional[pd.DataFrame] = None,
+    effect_column: Optional[str] = None,
+) -> plt.Figure:
+    genes = [gene for gene in ALL_MARKERS if gene in set(table["Gene"].astype(str))]
+    mean_matrix = np.zeros((len(genes), len(groups)), dtype=float)
+    pct_matrix = np.zeros_like(mean_matrix)
+    lookup = table.set_index(["Gene", "Age_group" if "Age_group" in table.columns else "Group"])
+    for i, gene in enumerate(genes):
+        for j, group in enumerate(groups):
+            row = lookup.loc[(gene, group)]
+            if isinstance(row, pd.DataFrame):
+                row = row.iloc[0]
+            mean_matrix[i, j] = float(row[color_column])
+            pct_matrix[i, j] = float(row["Mean_percent_active"])
+    xs, ys = np.meshgrid(np.arange(len(groups)), np.arange(len(genes)))
+    fig_height = max(7.0, 0.36 * len(genes) + 2.0)
+    fig, ax = plt.subplots(
+        figsize=(max(7.5, 1.35 * len(groups) + 4.0), fig_height),
+        constrained_layout=True,
+    )
+    if diverging:
+        limit = float(np.nanmax(np.abs(mean_matrix))) if mean_matrix.size else 1.0
+        limit = max(limit, 1e-8)
+        cmap = "RdBu_r"
+        vmin, vmax = -limit, limit
+    else:
+        cmap = "viridis"
+        vmin = 0.0
+        vmax = float(np.nanmax(mean_matrix)) if mean_matrix.size else 1.0
+        vmax = max(vmax, 1e-8)
+    scatter = ax.scatter(
+        xs.ravel(), ys.ravel(), s=20.0 + 3.2 * pct_matrix.ravel(),
+        c=mean_matrix.ravel(), cmap=cmap, vmin=vmin, vmax=vmax,
+        edgecolors="#444444", linewidths=0.3,
+    )
+    ax.set_xticks(np.arange(len(groups)))
+    ax.set_xticklabels(groups, rotation=30, ha="right")
+    ax.set_yticks(np.arange(len(genes)))
+    ax.set_yticklabels(genes)
+    ax.invert_yaxis()
+    ax.grid(color="#E5E5E5", linewidth=0.6)
+    ax.set_axisbelow(True)
+    ax.set_title(title, fontsize=14, weight="bold")
+    cbar = plt.colorbar(scatter, ax=ax, fraction=0.035, pad=0.02)
+    cbar.set_label(colorbar_label)
+    if significance is not None:
+        sig_lookup = significance.drop_duplicates("Gene").set_index("Gene")
+        x_text = len(groups) - 0.5
+        ax.set_xlim(-0.5, len(groups) + 0.65)
+        ax.text(
+            x_text + 0.75, -0.85, "Adult−Pediatric / FDR",
+            ha="center", va="bottom", fontsize=8, weight="bold",
+        )
+        for i, gene in enumerate(genes):
+            if gene not in sig_lookup.index:
+                continue
+            row = sig_lookup.loc[gene]
+            symbol = str(row.get("Significance", ""))
+            effect = float(row[effect_column]) if effect_column else np.nan
+            ax.text(
+                x_text + 0.75, i,
+                f"{effect:+.3g} {symbol}",
+                ha="center", va="center", fontsize=8,
+                color="#B2182B" if effect > 0 else "#2166AC",
+                weight="bold" if symbol else "normal",
+            )
+        ax.text(
+            0.0, -0.08,
+            "Stars use donor-level Welch BH FDR: * FDR<0.05, ** FDR<0.01, *** FDR<0.001. No cell-level P values are shown.",
+            transform=ax.transAxes, ha="left", va="top", fontsize=8,
+        )
+    for percent in (10, 25, 50, 75):
+        ax.scatter([], [], s=20.0 + 3.2 * percent, c="#B8BDC5", edgecolors="#444444", linewidths=0.3, label=f"{percent}%")
+    ax.legend(
+        title="Donor-balanced % active", loc="center left",
+        bbox_to_anchor=(1.10, 0.5), frameon=False,
+    )
+    return fig
+
+
+def plot_bubble(
+    table: pd.DataFrame,
+    groups: Sequence[str],
+    output_path: Path,
+    title: str,
+) -> None:
+    fig = bubble_figure(table, groups, title)
+    fig.savefig(output_path, bbox_inches="tight")
+    plt.close(fig)
+
+
+def plot_age_bubble_report(table: pd.DataFrame, lineage: str) -> None:
+    display = str(OBJECTS[lineage]["display"])
+    with PdfPages(FIG_DIR / f"{lineage}_Bubble.pdf") as pdf:
+        raw = table.loc[table["Value_type"].eq("Raw_logCP10k")].copy()
+        raw_sig = raw[
+            ["Gene", "Adult_minus_Pediatric_logCP10k", "Welch_FDR", "Significance"]
+        ].drop_duplicates()
+        fig1 = bubble_figure(
+            raw,
+            ["Pediatric", "Adult"],
+            f"{display}: pediatric versus adult marker activity (raw log1p(CP10k))",
+            color_column="Color_value",
+            colorbar_label="Actual donor-mean log1p(CP10k)",
+            diverging=False,
+            significance=raw_sig,
+            effect_column="Adult_minus_Pediatric_logCP10k",
+        )
+        pdf.savefig(fig1, bbox_inches="tight")
+        plt.close(fig1)
+
+        adjusted = table.loc[table["Value_type"].eq("QC_adjusted_residual")].copy()
+        adjusted_sig = adjusted[
+            [
+                "Gene", "Adult_minus_Pediatric_QC_residual",
+                "Welch_FDR_QCadj_marker_panel", "Significance",
+            ]
+        ].drop_duplicates()
+        fig2 = bubble_figure(
+            adjusted,
+            ["Pediatric", "Adult"],
+            f"{display}: pediatric versus adult marker activity (QC-adjusted sensitivity)",
+            color_column="Color_value",
+            colorbar_label="Donor-mean residual after global activity/sparsity adjustment",
+            diverging=True,
+            significance=adjusted_sig,
+            effect_column="Adult_minus_Pediatric_QC_residual",
+        )
+        pdf.savefig(fig2, bbox_inches="tight")
+        plt.close(fig2)
+
+
+def plot_combined_bubble_report(table: pd.DataFrame) -> None:
+    with PdfPages(FIG_DIR / "OL_OPC_Bubble.pdf") as pdf:
+        lineage = table.loc[table["Comparison"].eq("Lineage")].copy()
+        fig1 = bubble_figure(
+            lineage,
+            ["OL", "OPC"],
+            "Direct mature-OL versus OPC marker gene activity",
+        )
+        pdf.savefig(fig1, bbox_inches="tight")
+        plt.close(fig1)
+
+        lineage_age = table.loc[table["Comparison"].eq("Lineage_age")].copy()
+        fig2 = bubble_figure(
+            lineage_age,
+            ["OL Pediatric", "OL Adult", "OPC Pediatric", "OPC Adult"],
+            "OL + OPC: lineage and pediatric-versus-adult marker activity",
+        )
+        pdf.savefig(fig2, bbox_inches="tight")
+        plt.close(fig2)
+
+
+def plot_qc_report(
+    lineage: str,
+    donor_qc: pd.DataFrame,
+    qc_tests: pd.DataFrame,
+    raw_marker_stats: pd.DataFrame,
+    adjusted_stats: pd.DataFrame,
+) -> pd.DataFrame:
+    metrics = [
+        ("GA_n_genes_median", "Detected genes per cell (donor median)"),
+        ("GA_total_CP10k_median", "Total reconstructed CP10k (donor median)"),
+        ("GA_total_log_median", "Total log activity (donor median)"),
+        ("GA_mean_active_log_median", "Mean active-gene log activity (donor median)"),
+    ]
+    output = FIG_DIR / f"{lineage}_QC.pdf"
+    with PdfPages(output) as pdf:
+        fig, axes = plt.subplots(2, 2, figsize=(12.5, 9.5), constrained_layout=True)
+        for ax, (column, title) in zip(axes.ravel(), metrics):
+            datasets = [
+                donor_qc.loc[
+                    donor_qc["Age_group"].astype(str).eq(group), column
+                ].to_numpy(dtype=float)
+                for group in ["Pediatric", "Adult"]
+            ]
+            draw_violin(
+                ax, datasets, ["Pediatric", "Adult"],
+                [AGE_GROUP_COLORS["Pediatric"], AGE_GROUP_COLORS["Adult"]],
+            )
+            temporary = donor_qc.rename(columns={column: "Plot_value"})
+            add_donor_points(ax, temporary, "Plot_value")
+            metric_name = column.rsplit("_median", 1)[0]
+            test = qc_tests.loc[qc_tests["Metric"].eq(metric_name)].iloc[0]
+            ax.set_title(title, fontsize=11, weight="bold")
+            ax.text(
+                0.5, 0.98,
+                f"donor-level Welch P={float(test['Welch_P']):.3g}; FDR={float(test['Welch_FDR']):.3g}",
+                transform=ax.transAxes, ha="center", va="top", fontsize=8,
+            )
+        fig.suptitle(
+            f"{OBJECTS[lineage]['display']}: matrix-level normalization and sparsity audit",
+            fontsize=15, weight="bold",
+        )
+        pdf.savefig(fig, bbox_inches="tight")
+        plt.close(fig)
+
+        raw = raw_marker_stats.set_index("Gene")
+        adjusted = adjusted_stats.set_index("Gene")
+        rows: List[Dict[str, object]] = []
+        for marker_class, genes in (("Mature_OL", MATURE_MARKERS), ("OPC", OPC_MARKERS)):
+            present = [gene for gene in genes if gene in raw.index]
+            raw_delta = raw.loc[present, "Adult_minus_Pediatric_logCP10k"].to_numpy(dtype=float)
+            adjusted_delta = adjusted.loc[
+                present, "Adult_minus_Pediatric_QC_residual"
+            ].to_numpy(dtype=float)
+            rows.append(
+                {
+                    "Lineage": lineage,
+                    "Marker_class": marker_class,
+                    "n_markers": len(present),
+                    "Raw_fraction_pediatric_higher": float(np.mean(raw_delta < 0)),
+                    "Raw_median_Adult_minus_Pediatric": float(np.median(raw_delta)),
+                    "QCadj_fraction_pediatric_higher": float(np.mean(adjusted_delta < 0)),
+                    "QCadj_median_Adult_minus_Pediatric": float(np.median(adjusted_delta)),
+                }
+            )
+        direction = pd.DataFrame(rows)
+
+        fig2, ax = plt.subplots(figsize=(11.5, 6.5), constrained_layout=True)
+        ax.axis("off")
+        lines = [
+            f"{OBJECTS[lineage]['display']}: direction audit",
+            "",
+            "Raw values are donor means of stored log1p(CP10k).",
+            "QC-adjusted values are marker residuals after removing global total-activity and detected-gene effects.",
+            "Age labels were not used during residualization.",
+            "",
+        ]
+        for _, row in direction.iterrows():
+            lines.append(
+                f"{row['Marker_class']}: pediatric-higher fraction raw={row['Raw_fraction_pediatric_higher']:.2f}; "
+                f"QC-adjusted={row['QCadj_fraction_pediatric_higher']:.2f}; "
+                f"median Adult−Pediatric raw={row['Raw_median_Adult_minus_Pediatric']:+.3g}; "
+                f"adjusted={row['QCadj_median_Adult_minus_Pediatric']:+.3g}"
+            )
+        lines.extend(
+            [
+                "",
+                "Interpretation rule:",
+                "If most unrelated markers and global QC metrics shift in the same direction, treat the raw age pattern as a global-accessibility/QC signal.",
+                "If the marker-class contrast persists after adjustment, it is more consistent with a lineage-state-associated age pattern.",
+            ]
+        )
+        ax.text(0.02, 0.98, "\n".join(lines), va="top", fontsize=11, linespacing=1.5)
+        pdf.savefig(fig2, bbox_inches="tight")
+        plt.close(fig2)
+    return direction
+
+
+# =============================================================================
+# TABLES, WORKBOOK AND MAIN WORKFLOW
+# =============================================================================
+def cell_count_table(adata: ad.AnnData) -> pd.DataFrame:
+    return (
+        adata.obs.groupby(
+            ["Lineage", "Age_group", "Age_plot", "Age", "Sample", "Individual"],
+            observed=True,
+        )
+        .size()
+        .reset_index(name="n_cells")
+        .sort_values(["Lineage", "Age_plot"])
+        .reset_index(drop=True)
+    )
+
+
+def parameter_table() -> pd.DataFrame:
+    return pd.DataFrame(
+        [
+            ("Pediatric ages", ", ".join(PED_AGES)),
+            ("Adult ages", ", ".join(ADULT_AGES)),
+            ("Excluded nearby age", "627d"),
+            ("Biological replicate", "Individual"),
+            ("Input X", "natural-log1p(CP10k), 17,055 genes"),
+            ("Renormalized", False),
+            ("Primary UMAP", "original all-age reference UMAP"),
+            ("Stored reference PCs", 50),
+            ("Secondary UMAP input", "original all-age reference PCs"),
+            ("Secondary UMAP PCs used", N_PCS_FOR_SELECTED_UMAP),
+            ("Secondary UMAP neighbors", N_NEIGHBORS_SELECTED_UMAP),
+            ("Secondary UMAP min_dist", SELECTED_UMAP_MIN_DIST),
+            ("Age labels used for UMAP", False),
+            ("Primary age test", "two-sided donor-level Welch t-test"),
+            ("Multiple testing", "BH FDR across all genes within lineage"),
+            ("Sensitivity test", "exhaustive two-sided donor-label permutation; 21 allocations"),
+            ("Violin cell version", "all cells in density; plotted cells may be display-subsampled; donor means overlaid"),
+            ("Violin versions", "cell-distribution and biological-replicate/donor"),
+            ("Bubble color", "actual donor mean; no gene-wise 0-1 scaling"),
+            ("Bubble significance", "donor-level Welch BH FDR: * FDR<0.05, ** FDR<0.01, *** FDR<0.001"),
+            ("Global-QC audit", "detected genes, total log activity, reconstructed CP10k, mean active-gene activity"),
+            ("QC-adjusted sensitivity", "marker residuals after gene-excluded global activity and sparsity adjustment; age excluded from residualization"),
+            ("Cluster comparisons", False),
+            ("Signature scores calculated", False),
+            ("Python", sys.version.replace("\n", " ")),
+            ("Platform", platform.platform()),
+            ("scanpy", sc.__version__),
+            ("anndata", ad.__version__),
+            ("pandas", pd.__version__),
+            ("numpy", np.__version__),
+        ],
+        columns=["Parameter", "Value"],
+    )
+
+
+def format_workbook(path: Path, sheets: Mapping[str, pd.DataFrame]) -> None:
+    with pd.ExcelWriter(path, engine="openpyxl") as writer:
+        for sheet_name, frame in sheets.items():
+            frame.to_excel(writer, sheet_name=sheet_name[:31], index=False)
+        for sheet in writer.book.worksheets:
+            sheet.freeze_panes = "A2"
+            sheet.auto_filter.ref = sheet.dimensions
+            for column_cells in sheet.columns:
+                width = min(
+                    42,
+                    max(10, max(len(str(cell.value or "")) for cell in column_cells) + 2),
+                )
+                sheet.column_dimensions[column_cells[0].column_letter].width = width
+
+
+def main() -> None:
+    require_files([SRC_FULL, REF_OL, REF_OPC, REF_BOTH])
+    for directory in (OBJ_DIR, FIG_DIR, TAB_DIR):
+        directory.mkdir(parents=True, exist_ok=True)
+
+    print("Loading the selected full-gene OL + OPC cells...")
+    selected = load_selected_cells()
+    print(f"Selected combined object: {selected.n_obs:,} cells x {selected.n_vars:,} genes")
+
+    workbook_sheets: Dict[str, pd.DataFrame] = {"Parameters": parameter_table()}
+
+    # Combined object first: retained only for harmonized visualization and
+    # direct lineage-marker comparison, not for pooled age inference.
+    combined = prepare_object(selected, "OL_OPC")
+    plot_umap_report(combined, "OL_OPC")
+    plot_marker_umaps(combined, "OL_OPC")
+    combined_bubble = make_bubble_table_combined(combined)
+    combined_bubble.to_csv(TAB_DIR / "OL_OPC_Bubble.csv", index=False)
+    plot_combined_bubble_report(combined_bubble)
+    plot_combined_violins(combined)
+    workbook_sheets["Cell_counts"] = cell_count_table(combined)
+    workbook_sheets["OL_OPC_bubble"] = combined_bubble
+    combined.write_h5ad(OBJ_DIR / str(OBJECTS["OL_OPC"]["file"]), compression="gzip")
+    print("Saved combined OL + OPC object and figures.")
+
+    # Separate inference within each lineage.
+    for lineage in ("OL", "OPC"):
+        print(f"\nProcessing {lineage}...")
+        adata = prepare_object(selected, lineage)
+        full_stats, donor_long, marker_stats = age_statistics(adata, lineage)
+        adjusted_stats, residual_cells = qc_adjusted_marker_statistics(adata, lineage)
+        donor_qc, qc_tests = matrix_qc_summary(adata, lineage)
+        bubble = make_bubble_table_separate(
+            donor_long, lineage, full_stats, adjusted_stats, residual_cells
+        )
+        direction_audit = plot_qc_report(
+            lineage, donor_qc, qc_tests, marker_stats, adjusted_stats
+        )
+        if direction_audit["Raw_fraction_pediatric_higher"].ge(0.80).any():
+            print(
+                f"[{lineage}] QC FLAG: >=80% of at least one predefined marker class "
+                "is pediatric-higher in the raw values. Review the QC-adjusted page "
+                f"of {lineage}_Bubble.pdf and {lineage}_QC.pdf before interpretation."
+            )
+
+        full_stats.to_csv(
+            TAB_DIR / f"{lineage}_Age_DE.csv.gz", index=False, compression="gzip"
+        )
+        donor_long.loc[donor_long["Gene"].isin(ALL_MARKERS)].to_csv(
+            TAB_DIR / f"{lineage}_Donor_Markers.csv", index=False
+        )
+        adjusted_stats.to_csv(
+            TAB_DIR / f"{lineage}_Markers_QCadj.csv", index=False
+        )
+        donor_qc.to_csv(TAB_DIR / f"{lineage}_QC_Donors.csv", index=False)
+        bubble.to_csv(TAB_DIR / f"{lineage}_Bubble.csv", index=False)
+
+        plot_umap_report(adata, lineage)
+        plot_marker_umaps(adata, lineage)
+        plot_age_violins(
+            adata, lineage, full_stats, donor_long, adjusted_stats, residual_cells
+        )
+        plot_age_bubble_report(bubble, lineage)
+
+        adata.uns["age_test"] = {
+            "comparison": "Adult (25 y, 40 y) versus Pediatric (2-10 y)",
+            "biological_replicate": "Individual",
+            "primary_test": "two-sided Welch t-test on donor mean log1p(CP10k)",
+            "multiple_testing": "BH FDR across all genes",
+            "sensitivity_test": "exhaustive two-sided donor-label permutation",
+            "n_pediatric_donors": 5,
+            "n_adult_donors": 2,
+            "cell_level_pvalues_used": False,
+        }
+        adata.uns["global_activity_qc"] = {
+            "metrics": [
+                "GA_n_genes", "GA_total_log", "GA_total_CP10k",
+                "GA_mean_active_log",
+            ],
+            "qc_adjusted_marker_sensitivity": True,
+            "qc_adjustment_covariates": [
+                "log1p(GA_n_genes excluding tested gene)",
+                "log1p(GA_total_CP10k excluding tested gene)",
+            ],
+            "age_labels_used_for_residualization": False,
+            "qc_adjusted_fdr_scope": "predefined mature-OL and OPC marker panel",
+        }
+        adata.write_h5ad(
+            OBJ_DIR / str(OBJECTS[lineage]["file"]), compression="gzip"
+        )
+        workbook_sheets[f"{lineage}_marker_stats"] = marker_stats
+        workbook_sheets[f"{lineage}_marker_QCadj"] = adjusted_stats
+        workbook_sheets[f"{lineage}_bubble"] = bubble
+        workbook_sheets[f"{lineage}_QC_donors"] = donor_qc
+        workbook_sheets[f"{lineage}_QC_tests"] = qc_tests
+        workbook_sheets[f"{lineage}_direction"] = direction_audit
+        print(f"Saved {lineage} object, donor-level tables, violin and bubble plots.")
+        del (
+            adata, full_stats, donor_long, marker_stats, adjusted_stats,
+            residual_cells, donor_qc, qc_tests, bubble, direction_audit,
+        )
+
+    format_workbook(OUT_DIR / "Stats.xlsx", workbook_sheets)
+    del combined, selected
+
+    print("\nAnalysis complete.")
+    print(f"Results: {OUT_DIR}")
+    print("No cluster comparisons, volcano plots or signature scores were generated.")
+
+
+if __name__ == "__main__":
+    main()

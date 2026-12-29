@@ -1,0 +1,169 @@
+signature,method,feature,bin_type,bin_number,bin,position,score_min,score_max,range_text,n_cells,n_ctrl,n_esi1,color,legend_label
+Age signature,ActSum,A_Age,Decile,1,D1,Lowest,93.6212415454774,215.280968969669,93.621 to 215.28,439,329,110,#BDBDBD,D1 (lowest)
+Age signature,ActSum,A_Age,Decile,2,D2,Intermediate,215.29493314819,246.028498964719,215.29 to 246.03,439,286,153,#D9EAF4,D2
+Age signature,ActSum,A_Age,Decile,3,D3,Intermediate,246.043066753063,269.07631073666,246.04 to 269.08,439,294,145,#B3D5E8,D3
+Age signature,ActSum,A_Age,Decile,4,D4,Intermediate,269.202969024285,287.460840981086,269.20 to 287.46,439,298,141,#74ADD1,D4
+Age signature,ActSum,A_Age,Decile,5,D5,Intermediate,287.465747463978,301.999354538761,287.47 to    302.,439,291,148,#4575B4,D5
+Age signature,ActSum,A_Age,Decile,6,D6,Intermediate,302.217907498827,316.700359897692,302.22 to 316.70,439,277,162,#FFFFBF,D6
+Age signature,ActSum,A_Age,Decile,7,D7,Intermediate,316.716787395063,331.48461723839,316.72 to 331.48,439,261,178,#FEE090,D7
+Age signature,ActSum,A_Age,Decile,8,D8,Intermediate,331.519012812583,346.172538509784,331.52 to 346.17,439,252,187,#FDAE61,D8
+Age signature,ActSum,A_Age,Decile,9,D9,Intermediate,346.260019367732,360.908336176218,346.26 to 360.91,439,202,237,#F46D43,D9
+Age signature,ActSum,A_Age,Decile,10,D10,Highest,360.92624352692,444.77488554215,360.93 to 444.77,440,186,254,#A50026,D10 (highest)
+Age signature,ActSum,A_Age,Quartile,1,Q1,Lowest,93.6212415454774,258.208409022115,93.621 to 258.21,1098,759,339,#BDBDBD,Q1 (lowest)
+Age signature,ActSum,A_Age,Quartile,2,Q2,Intermediate,258.27941503578,301.999354538761,258.28 to    302.,1097,739,358,#74ADD1,Q2
+Age signature,ActSum,A_Age,Quartile,3,Q3,Intermediate,302.217907498827,338.735679101112,302.22 to 338.74,1098,662,436,#FDAE61,Q3
+Age signature,ActSum,A_Age,Quartile,4,Q4,Highest,338.744333517767,444.77488554215,338.74 to 444.77,1098,516,582,#A50026,Q4 (highest)
+Age signature,Breadth,B_Age,Decile,1,D1,Lowest,44,166,44.000 to 166.00,440,312,128,#BDBDBD,D1 (lowest)
+Age signature,Breadth,B_Age,Decile,2,D2,Intermediate,167,240,167.00 to 240.00,439,283,156,#D9EAF4,D2
+Age signature,Breadth,B_Age,Decile,3,D3,Intermediate,241,306,241.00 to 306.00,436,276,160,#B3D5E8,D3
+Age signature,Breadth,B_Age,Decile,4,D4,Intermediate,307,369,307.00 to 369.00,437,289,148,#74ADD1,D4
+Age signature,Breadth,B_Age,Decile,5,D5,Intermediate,370,425,370.00 to 425.00,442,284,158,#4575B4,D5
+Age signature,Breadth,B_Age,Decile,6,D6,Intermediate,426,489,426.00 to 489.00,444,288,156,#FFFFBF,D6
+Age signature,Breadth,B_Age,Decile,7,D7,Intermediate,490,553,490.00 to 553.00,437,274,163,#FEE090,D7
+Age signature,Breadth,B_Age,Decile,8,D8,Intermediate,554,625,554.00 to 625.00,432,256,176,#FDAE61,D8
+Age signature,Breadth,B_Age,Decile,9,D9,Intermediate,626,700,626.00 to 700.00,445,238,207,#F46D43,D9
+Age signature,Breadth,B_Age,Decile,10,D10,Highest,701,893,701.00 to 893.00,439,176,263,#A50026,D10 (highest)
+Age signature,Breadth,B_Age,Quartile,1,Q1,Lowest,44,271,44.000 to 271.00,1097,731,366,#BDBDBD,Q1 (lowest)
+Age signature,Breadth,B_Age,Quartile,2,Q2,Intermediate,272,425,272.00 to 425.00,1097,713,384,#74ADD1,Q2
+Age signature,Breadth,B_Age,Quartile,3,Q3,Intermediate,426,588,426.00 to 588.00,1099,697,402,#FDAE61,Q3
+Age signature,Breadth,B_Age,Quartile,4,Q4,Highest,589,893,589.00 to 893.00,1098,535,563,#A50026,Q4 (highest)
+Age signature,Zsum,Z_Age,Decile,1,D1,Lowest,-511.981271665209,-198.528283302934,-511.98 to -198.53,439,326,113,#BDBDBD,D1 (lowest)
+Age signature,Zsum,Z_Age,Decile,2,D2,Intermediate,-198.159722235227,-111.930355750096,-198.16 to -111.93,439,287,152,#D9EAF4,D2
+Age signature,Zsum,Z_Age,Decile,3,D3,Intermediate,-111.746014254508,-47.3292783562079,-111.75 to -47.329,439,292,147,#B3D5E8,D3
+Age signature,Zsum,Z_Age,Decile,4,D4,Intermediate,-47.0444460060517,2.10710511691694,-47.044 to 2.1071,439,301,138,#74ADD1,D4
+Age signature,Zsum,Z_Age,Decile,5,D5,Intermediate,2.13412244918543,45.1474623694982,2.1341 to 45.147,439,292,147,#4575B4,D5
+Age signature,Zsum,Z_Age,Decile,6,D6,Intermediate,45.1684399746189,86.7057325171739,45.168 to 86.706,439,276,163,#FFFFBF,D6
+Age signature,Zsum,Z_Age,Decile,7,D7,Intermediate,86.9319030431487,131.065598373009,86.932 to 131.07,439,260,179,#FEE090,D7
+Age signature,Zsum,Z_Age,Decile,8,D8,Intermediate,131.137695038013,174.749845482891,131.14 to 174.75,439,251,188,#FDAE61,D8
+Age signature,Zsum,Z_Age,Decile,9,D9,Intermediate,174.829860989166,222.663135548546,174.83 to 222.66,439,200,239,#F46D43,D9
+Age signature,Zsum,Z_Age,Decile,10,D10,Highest,222.666778684355,559.301276708907,222.67 to 559.30,440,191,249,#A50026,D10 (highest)
+Age signature,Zsum,Z_Age,Quartile,1,Q1,Lowest,-511.981271665209,-78.8018843733423,-511.98 to -78.802,1098,759,339,#BDBDBD,Q1 (lowest)
+Age signature,Zsum,Z_Age,Quartile,2,Q2,Intermediate,-78.6558106566074,45.1474623694982,-78.656 to 45.147,1097,739,358,#74ADD1,Q2
+Age signature,Zsum,Z_Age,Quartile,3,Q3,Intermediate,45.1684399746189,150.950496242611,45.168 to 150.95,1098,657,441,#FDAE61,Q3
+Age signature,Zsum,Z_Age,Quartile,4,Q4,Highest,150.953452874584,559.301276708907,150.95 to 559.30,1098,521,577,#A50026,Q4 (highest)
+Immune,ActSum,A_Immune,Decile,1,D1,Lowest,0,4.68927803792273,0 to 4.6893,439,319,120,#BDBDBD,D1 (lowest)
+Immune,ActSum,A_Immune,Decile,2,D2,Intermediate,4.69901130691571,6.2889279038083,4.6990 to 6.2889,439,290,149,#D9EAF4,D2
+Immune,ActSum,A_Immune,Decile,3,D3,Intermediate,6.2892685052738,7.47007795757873,6.2893 to 7.4701,439,306,133,#B3D5E8,D3
+Immune,ActSum,A_Immune,Decile,4,D4,Intermediate,7.47369728555844,8.35146861769367,7.4737 to 8.3515,439,284,155,#74ADD1,D4
+Immune,ActSum,A_Immune,Decile,5,D5,Intermediate,8.35148435253586,9.16320054945006,8.3515 to 9.1632,439,284,155,#4575B4,D5
+Immune,ActSum,A_Immune,Decile,6,D6,Intermediate,9.16356274999307,9.81968526602979,9.1636 to 9.8197,439,267,172,#FFFFBF,D6
+Immune,ActSum,A_Immune,Decile,7,D7,Intermediate,9.82166905874221,10.5150793053831,9.8217 to 10.515,439,238,201,#FEE090,D7
+Immune,ActSum,A_Immune,Decile,8,D8,Intermediate,10.516701893187,11.3477405693882,10.517 to 11.348,439,240,199,#FDAE61,D8
+Immune,ActSum,A_Immune,Decile,9,D9,Intermediate,11.3482241148995,12.3694260864326,11.348 to 12.369,439,238,201,#F46D43,D9
+Immune,ActSum,A_Immune,Decile,10,D10,Highest,12.3709117001628,17.6827472455193,12.371 to 17.683,440,210,230,#A50026,D10 (highest)
+Immune,ActSum,A_Immune,Quartile,1,Q1,Lowest,0,6.90369342358859,0 to 6.9037,1098,770,328,#BDBDBD,Q1 (lowest)
+Immune,ActSum,A_Immune,Quartile,2,Q2,Intermediate,6.90497289788654,9.16320054945006,6.9050 to 9.1632,1097,713,384,#74ADD1,Q2
+Immune,ActSum,A_Immune,Quartile,3,Q3,Intermediate,9.16356274999307,10.9251854324842,9.1636 to 10.925,1098,621,477,#FDAE61,Q3
+Immune,ActSum,A_Immune,Quartile,4,Q4,Highest,10.926093925608,17.6827472455193,10.926 to 17.683,1098,572,526,#A50026,Q4 (highest)
+Immune,Breadth,B_Immune,Decile,1,D1,Lowest,0,4,0 to 4.0000,475,339,136,#BDBDBD,D1 (lowest)
+Immune,Breadth,B_Immune,Decile,2,D2,Intermediate,5,6,5.0000 to 6.0000,335,224,111,#D9EAF4,D2
+Immune,Breadth,B_Immune,Decile,3,D3,Intermediate,7,9,7.0000 to 9.0000,514,316,198,#B3D5E8,D3
+Immune,Breadth,B_Immune,Decile,4,D4,Intermediate,10,12,10.000 to 12.000,488,326,162,#74ADD1,D4
+Immune,Breadth,B_Immune,Decile,5,D5,Intermediate,13,14,13.000 to 14.000,323,224,99,#4575B4,D5
+Immune,Breadth,B_Immune,Decile,6,D6,Intermediate,15,17,15.000 to 17.000,461,285,176,#FFFFBF,D6
+Immune,Breadth,B_Immune,Decile,7,D7,Intermediate,18,20,18.000 to 20.000,448,265,183,#FEE090,D7
+Immune,Breadth,B_Immune,Decile,8,D8,Intermediate,21,24,21.000 to 24.000,479,279,200,#FDAE61,D8
+Immune,Breadth,B_Immune,Decile,9,D9,Intermediate,25,28,25.000 to 28.000,440,237,203,#F46D43,D9
+Immune,Breadth,B_Immune,Decile,10,D10,Highest,29,38,29.000 to 38.000,428,181,247,#A50026,D10 (highest)
+Immune,Breadth,B_Immune,Quartile,1,Q1,Lowest,0,8,0 to 8.0000,1169,775,394,#BDBDBD,Q1 (lowest)
+Immune,Breadth,B_Immune,Quartile,2,Q2,Intermediate,9,14,9.0000 to 14.000,966,654,312,#74ADD1,Q2
+Immune,Breadth,B_Immune,Quartile,3,Q3,Intermediate,15,22,15.000 to 22.000,1162,699,463,#FDAE61,Q3
+Immune,Breadth,B_Immune,Quartile,4,Q4,Highest,23,38,23.000 to 38.000,1094,548,546,#A50026,Q4 (highest)
+Immune,Zsum,Z_Immune,Decile,1,D1,Lowest,-23.9063772458533,-11.8206164924726,-23.906 to -11.821,439,319,120,#BDBDBD,D1 (lowest)
+Immune,Zsum,Z_Immune,Decile,2,D2,Intermediate,-11.8193130205009,-6.99375286686292,-11.819 to -6.9938,439,289,150,#D9EAF4,D2
+Immune,Zsum,Z_Immune,Decile,3,D3,Intermediate,-6.99367166990371,-3.60628891944766,-6.9937 to -3.6063,439,295,144,#B3D5E8,D3
+Immune,Zsum,Z_Immune,Decile,4,D4,Intermediate,-3.6035034375862,-0.743430753192868,-3.6035 to -0.74343,439,299,140,#74ADD1,D4
+Immune,Zsum,Z_Immune,Decile,5,D5,Intermediate,-0.74220168062223,1.66851075995831,-0.74220 to 1.6685,439,276,163,#4575B4,D5
+Immune,Zsum,Z_Immune,Decile,6,D6,Intermediate,1.674087544869,3.64253833708697,1.6741 to 3.6425,439,260,179,#FFFFBF,D6
+Immune,Zsum,Z_Immune,Decile,7,D7,Intermediate,3.64470548134498,5.86579097836202,3.6447 to 5.8658,439,252,187,#FEE090,D7
+Immune,Zsum,Z_Immune,Decile,8,D8,Intermediate,5.86593751286868,8.34767814776125,5.8659 to 8.3477,439,233,206,#FDAE61,D8
+Immune,Zsum,Z_Immune,Decile,9,D9,Intermediate,8.35191417858072,11.53304826258,8.3519 to 11.533,439,226,213,#F46D43,D9
+Immune,Zsum,Z_Immune,Decile,10,D10,Highest,11.5387225813053,27.7181029366544,11.539 to 27.718,440,227,213,#A50026,D10 (highest)
+Immune,Zsum,Z_Immune,Quartile,1,Q1,Lowest,-23.9063772458533,-5.15208065899084,-23.906 to -5.1521,1098,762,336,#BDBDBD,Q1 (lowest)
+Immune,Zsum,Z_Immune,Quartile,2,Q2,Intermediate,-5.14806920255657,1.66851075995831,-5.1481 to 1.6685,1097,716,381,#74ADD1,Q2
+Immune,Zsum,Z_Immune,Quartile,3,Q3,Intermediate,1.674087544869,7.04730151842866,1.6741 to 7.0473,1098,628,470,#FDAE61,Q3
+Immune,Zsum,Z_Immune,Quartile,4,Q4,Highest,7.04804852597146,27.7181029366544,7.0480 to 27.718,1098,570,528,#A50026,Q4 (highest)
+Myelination,ActSum,A_Myelin,Decile,1,D1,Lowest,5.73913002292488,33.1949377692696,5.7391 to 33.195,439,322,117,#BDBDBD,D1 (lowest)
+Myelination,ActSum,A_Myelin,Decile,2,D2,Intermediate,33.2132079418487,38.4371798949523,33.213 to 38.437,439,309,130,#D9EAF4,D2
+Myelination,ActSum,A_Myelin,Decile,3,D3,Intermediate,38.4558341510784,42.0317152506969,38.456 to 42.032,439,298,141,#B3D5E8,D3
+Myelination,ActSum,A_Myelin,Decile,4,D4,Intermediate,42.0344666587746,45.1334176099453,42.034 to 45.133,439,293,146,#74ADD1,D4
+Myelination,ActSum,A_Myelin,Decile,5,D5,Intermediate,45.1381313536837,47.6467042487605,45.138 to 47.647,439,271,168,#4575B4,D5
+Myelination,ActSum,A_Myelin,Decile,6,D6,Intermediate,47.6477586167417,50.328190083679,47.648 to 50.328,439,277,162,#FFFFBF,D6
+Myelination,ActSum,A_Myelin,Decile,7,D7,Intermediate,50.3322776013384,52.7435051249096,50.332 to 52.744,439,274,165,#FEE090,D7
+Myelination,ActSum,A_Myelin,Decile,8,D8,Intermediate,52.755897296781,55.2953418637137,52.756 to 55.295,439,246,193,#FDAE61,D8
+Myelination,ActSum,A_Myelin,Decile,9,D9,Intermediate,55.3024069221714,58.3500005637266,55.302 to 58.350,439,207,232,#F46D43,D9
+Myelination,ActSum,A_Myelin,Decile,10,D10,Highest,58.3534817905119,67.5304803410806,58.353 to 67.530,440,179,261,#A50026,D10 (highest)
+Myelination,ActSum,A_Myelin,Quartile,1,Q1,Lowest,5.73913002292488,40.3912731057578,5.7391 to 40.391,1098,777,321,#BDBDBD,Q1 (lowest)
+Myelination,ActSum,A_Myelin,Quartile,2,Q2,Intermediate,40.3941986333749,47.6467042487605,40.394 to 47.647,1097,716,381,#74ADD1,Q2
+Myelination,ActSum,A_Myelin,Quartile,3,Q3,Intermediate,47.6477586167417,53.9398684861098,47.648 to 53.940,1098,691,407,#FDAE61,Q3
+Myelination,ActSum,A_Myelin,Quartile,4,Q4,Highest,53.9425705796001,67.5304803410806,53.943 to 67.530,1098,492,606,#A50026,Q4 (highest)
+Myelination,Breadth,B_Myelin,Decile,1,D1,Lowest,3,25,3.0000 to 25.000,439,312,127,#BDBDBD,D1 (lowest)
+Myelination,Breadth,B_Myelin,Decile,2,D2,Intermediate,26,35,26.000 to 35.000,420,264,156,#D9EAF4,D2
+Myelination,Breadth,B_Myelin,Decile,3,D3,Intermediate,36,45,36.000 to 45.000,480,313,167,#B3D5E8,D3
+Myelination,Breadth,B_Myelin,Decile,4,D4,Intermediate,46,53,46.000 to 53.000,408,273,135,#74ADD1,D4
+Myelination,Breadth,B_Myelin,Decile,5,D5,Intermediate,54,60,54.000 to 60.000,433,273,160,#4575B4,D5
+Myelination,Breadth,B_Myelin,Decile,6,D6,Intermediate,61,68,61.000 to 68.000,442,290,152,#FFFFBF,D6
+Myelination,Breadth,B_Myelin,Decile,7,D7,Intermediate,69,76,69.000 to 76.000,450,264,186,#FEE090,D7
+Myelination,Breadth,B_Myelin,Decile,8,D8,Intermediate,77,85,77.000 to 85.000,465,288,177,#FDAE61,D8
+Myelination,Breadth,B_Myelin,Decile,9,D9,Intermediate,86,92,86.000 to 92.000,401,209,192,#F46D43,D9
+Myelination,Breadth,B_Myelin,Decile,10,D10,Highest,93,111,93.000 to 111.00,453,190,263,#A50026,D10 (highest)
+Myelination,Breadth,B_Myelin,Quartile,1,Q1,Lowest,3,40,3.0000 to 40.000,1078,727,351,#BDBDBD,Q1 (lowest)
+Myelination,Breadth,B_Myelin,Quartile,2,Q2,Intermediate,41,60,41.000 to 60.000,1102,708,394,#74ADD1,Q2
+Myelination,Breadth,B_Myelin,Quartile,3,Q3,Intermediate,61,80,61.000 to 80.000,1105,689,416,#FDAE61,Q3
+Myelination,Breadth,B_Myelin,Quartile,4,Q4,Highest,81,111,81.000 to 111.00,1106,552,554,#A50026,Q4 (highest)
+Myelination,Zsum,Z_Myelin,Decile,1,D1,Lowest,-96.8206347117657,-31.6429807660037,-96.821 to -31.643,439,322,117,#BDBDBD,D1 (lowest)
+Myelination,Zsum,Z_Myelin,Decile,2,D2,Intermediate,-31.5525632567769,-17.9015233007418,-31.553 to -17.902,439,311,128,#D9EAF4,D2
+Myelination,Zsum,Z_Myelin,Decile,3,D3,Intermediate,-17.8731456520669,-8.46306320053487,-17.873 to -8.4631,439,290,149,#B3D5E8,D3
+Myelination,Zsum,Z_Myelin,Decile,4,D4,Intermediate,-8.42487018275396,-1.06173114105873,-8.4249 to -1.0617,439,296,143,#74ADD1,D4
+Myelination,Zsum,Z_Myelin,Decile,5,D5,Intermediate,-1.04822385661758,5.74750480147074,-1.0482 to 5.7475,439,288,151,#4575B4,D5
+Myelination,Zsum,Z_Myelin,Decile,6,D6,Intermediate,5.76224567806637,12.3221909252518,5.7622 to 12.322,439,260,179,#FFFFBF,D6
+Myelination,Zsum,Z_Myelin,Decile,7,D7,Intermediate,12.3225218410984,18.8908935297897,12.323 to 18.891,439,280,159,#FEE090,D7
+Myelination,Zsum,Z_Myelin,Decile,8,D8,Intermediate,18.9031495171525,25.4472176775347,18.903 to 25.447,439,222,217,#FDAE61,D8
+Myelination,Zsum,Z_Myelin,Decile,9,D9,Intermediate,25.4751764324504,33.6366830514366,25.475 to 33.637,439,220,219,#F46D43,D9
+Myelination,Zsum,Z_Myelin,Decile,10,D10,Highest,33.6497097088145,63.8290768987789,33.650 to 63.829,440,187,253,#A50026,D10 (highest)
+Myelination,Zsum,Z_Myelin,Quartile,1,Q1,Lowest,-96.8206347117657,-12.6842063793765,-96.821 to -12.684,1098,785,313,#BDBDBD,Q1 (lowest)
+Myelination,Zsum,Z_Myelin,Quartile,2,Q2,Intermediate,-12.6477690533539,5.74750480147074,-12.648 to 5.7475,1097,722,375,#74ADD1,Q2
+Myelination,Zsum,Z_Myelin,Quartile,3,Q3,Intermediate,5.76224567806637,22.2727493466212,5.7622 to 22.273,1098,664,434,#FDAE61,Q3
+Myelination,Zsum,Z_Myelin,Quartile,4,Q4,Highest,22.3086940742197,63.8290768987789,22.309 to 63.829,1098,505,593,#A50026,Q4 (highest)
+Stress/death,ActSum,A_Stress,Decile,1,D1,Lowest,3.71428445698181,21.3363583425634,3.7143 to 21.336,439,322,117,#BDBDBD,D1 (lowest)
+Stress/death,ActSum,A_Stress,Decile,2,D2,Intermediate,21.3367716419417,25.1289983214537,21.337 to 25.129,439,299,140,#D9EAF4,D2
+Stress/death,ActSum,A_Stress,Decile,3,D3,Intermediate,25.1292764912439,27.6778601279776,25.129 to 27.678,439,291,148,#B3D5E8,D3
+Stress/death,ActSum,A_Stress,Decile,4,D4,Intermediate,27.6787904900162,29.7636546427869,27.679 to 29.764,439,284,155,#74ADD1,D4
+Stress/death,ActSum,A_Stress,Decile,5,D5,Intermediate,29.7656563692729,31.4523374890967,29.766 to 31.452,439,309,130,#4575B4,D5
+Stress/death,ActSum,A_Stress,Decile,6,D6,Intermediate,31.459593476987,33.097651462381,31.460 to 33.098,439,270,169,#FFFFBF,D6
+Stress/death,ActSum,A_Stress,Decile,7,D7,Intermediate,33.1028441153032,34.6147297824013,33.103 to 34.615,439,265,174,#FEE090,D7
+Stress/death,ActSum,A_Stress,Decile,8,D8,Intermediate,34.6231774591809,36.1347277956078,34.623 to 36.135,439,246,193,#FDAE61,D8
+Stress/death,ActSum,A_Stress,Decile,9,D9,Intermediate,36.1369677325616,38.1044763779628,36.137 to 38.104,439,210,229,#F46D43,D9
+Stress/death,ActSum,A_Stress,Decile,10,D10,Highest,38.1045044883267,46.2802947081836,38.105 to 46.280,440,180,260,#A50026,D10 (highest)
+Stress/death,ActSum,A_Stress,Quartile,1,Q1,Lowest,3.71428445698181,26.4699468453014,3.7143 to 26.470,1098,776,322,#BDBDBD,Q1 (lowest)
+Stress/death,ActSum,A_Stress,Quartile,2,Q2,Intermediate,26.4713281122093,31.4523374890967,26.471 to 31.452,1097,729,368,#74ADD1,Q2
+Stress/death,ActSum,A_Stress,Quartile,3,Q3,Intermediate,31.459593476987,35.3401436413651,31.460 to 35.340,1098,675,423,#FDAE61,Q3
+Stress/death,ActSum,A_Stress,Quartile,4,Q4,Highest,35.3469073088762,46.2802947081836,35.347 to 46.280,1098,496,602,#A50026,Q4 (highest)
+Stress/death,Breadth,B_Stress,Decile,1,D1,Lowest,2,16,2.0000 to 16.000,408,290,118,#BDBDBD,D1 (lowest)
+Stress/death,Breadth,B_Stress,Decile,2,D2,Intermediate,17,24,17.000 to 24.000,505,327,178,#D9EAF4,D2
+Stress/death,Breadth,B_Stress,Decile,3,D3,Intermediate,25,30,25.000 to 30.000,409,272,137,#B3D5E8,D3
+Stress/death,Breadth,B_Stress,Decile,4,D4,Intermediate,31,36,31.000 to 36.000,450,281,169,#74ADD1,D4
+Stress/death,Breadth,B_Stress,Decile,5,D5,Intermediate,37,41,37.000 to 41.000,423,272,151,#4575B4,D5
+Stress/death,Breadth,B_Stress,Decile,6,D6,Intermediate,42,46,42.000 to 46.000,420,270,150,#FFFFBF,D6
+Stress/death,Breadth,B_Stress,Decile,7,D7,Intermediate,47,52,47.000 to 52.000,490,297,193,#FEE090,D7
+Stress/death,Breadth,B_Stress,Decile,8,D8,Intermediate,53,57,53.000 to 57.000,382,230,152,#FDAE61,D8
+Stress/death,Breadth,B_Stress,Decile,9,D9,Intermediate,58,62,58.000 to 62.000,431,241,190,#F46D43,D9
+Stress/death,Breadth,B_Stress,Decile,10,D10,Highest,63,77,63.000 to 77.000,473,196,277,#A50026,D10 (highest)
+Stress/death,Breadth,B_Stress,Quartile,1,Q1,Lowest,2,27,2.0000 to 27.000,1114,742,372,#BDBDBD,Q1 (lowest)
+Stress/death,Breadth,B_Stress,Quartile,2,Q2,Intermediate,28,41,28.000 to 41.000,1081,700,381,#74ADD1,Q2
+Stress/death,Breadth,B_Stress,Quartile,3,Q3,Intermediate,42,54,42.000 to 54.000,1067,664,403,#FDAE61,Q3
+Stress/death,Breadth,B_Stress,Quartile,4,Q4,Highest,55,77,55.000 to 77.000,1129,570,559,#A50026,Q4 (highest)
+Stress/death,Zsum,Z_Stress,Decile,1,D1,Lowest,-61.2767017320722,-20.5951198555329,-61.277 to -20.595,439,316,123,#BDBDBD,D1 (lowest)
+Stress/death,Zsum,Z_Stress,Decile,2,D2,Intermediate,-20.5288802600381,-11.321136071261,-20.529 to -11.321,439,306,133,#D9EAF4,D2
+Stress/death,Zsum,Z_Stress,Decile,3,D3,Intermediate,-11.2972678741321,-4.75075479125899,-11.297 to -4.7508,439,295,144,#B3D5E8,D3
+Stress/death,Zsum,Z_Stress,Decile,4,D4,Intermediate,-4.74080641787004,0.56879746804886,-4.7408 to 0.56880,439,281,158,#74ADD1,D4
+Stress/death,Zsum,Z_Stress,Decile,5,D5,Intermediate,0.591369238653982,4.97253984659649,0.59137 to 4.9725,439,296,143,#4575B4,D5
+Stress/death,Zsum,Z_Stress,Decile,6,D6,Intermediate,4.97559359939268,9.01077821449339,4.9756 to 9.0108,439,273,166,#FFFFBF,D6
+Stress/death,Zsum,Z_Stress,Decile,7,D7,Intermediate,9.01313443239186,12.9256500568373,9.0131 to 12.926,439,266,173,#FEE090,D7
+Stress/death,Zsum,Z_Stress,Decile,8,D8,Intermediate,12.925682247086,17.0761575085136,12.926 to 17.076,439,243,196,#FDAE61,D8
+Stress/death,Zsum,Z_Stress,Decile,9,D9,Intermediate,17.0790281524899,22.2319791976696,17.079 to 22.232,439,213,226,#F46D43,D9
+Stress/death,Zsum,Z_Stress,Decile,10,D10,Highest,22.2630632588109,48.7753351180422,22.263 to 48.775,440,187,253,#A50026,D10 (highest)
+Stress/death,Zsum,Z_Stress,Quartile,1,Q1,Lowest,-61.2767017320722,-7.65709546660845,-61.277 to -7.6571,1098,767,331,#BDBDBD,Q1 (lowest)
+Stress/death,Zsum,Z_Stress,Quartile,2,Q2,Intermediate,-7.64270348869311,4.97253984659649,-7.6427 to 4.9725,1097,727,370,#74ADD1,Q2
+Stress/death,Zsum,Z_Stress,Quartile,3,Q3,Intermediate,4.97559359939268,15.045991045235,4.9756 to 15.046,1098,667,431,#FDAE61,Q3
+Stress/death,Zsum,Z_Stress,Quartile,4,Q4,Highest,15.057628902086,48.7753351180422,15.058 to 48.775,1098,515,583,#A50026,Q4 (highest)

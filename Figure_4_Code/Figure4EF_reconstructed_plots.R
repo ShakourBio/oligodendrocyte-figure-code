@@ -1,4 +1,4 @@
-# Reconstructed Figure 4 E/F plots from saved scores, bins and embedding.# New plotting code; not the original scoring or plotting source.
+# Figure 4E/F plots from saved scores, decile assignments and WNN coordinates.
 suppressPackageStartupMessages(library(ggplot2))
 suppressPackageStartupMessages(library(patchwork))
 f4_work <- "."

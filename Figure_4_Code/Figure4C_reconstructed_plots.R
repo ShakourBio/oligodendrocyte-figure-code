@@ -1,4 +1,4 @@
-# Reconstructed Figure 4C from the scored major-cell object; not the original plot code.
+# Figure 4C plots from exported MOG values and WNN coordinates.
 # ACTIVITY data and SCT data for MOG, sample, and WNN coordinates were exported into the CSV.
 # Bins are computed from the included MOG values.
 suppressPackageStartupMessages(library(ggplot2))
